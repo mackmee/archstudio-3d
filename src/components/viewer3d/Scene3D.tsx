@@ -69,62 +69,83 @@ export const Scene3D: React.FC = () => {
   };
 
   /**
-   * Captures a clean, label-free 3D viewport JPEG (max 1440px wide, quality 0.92).
+   * Captures a clean, label-free 3D viewport image.
    * Temporarily hides floating RoomLabelSprites and 3D selection gizmos for 2 frames.
    */
-  const captureClean3DSnapshot = useCallback(async (): Promise<string | null> => {
-    const webglCanvas = glCanvasRef.current;
-    if (!webglCanvas) return null;
+  const captureClean3DSnapshot = useCallback(
+    async (
+      mimeType: 'image/jpeg' | 'image/png' = 'image/jpeg',
+      maxWidth = 1440
+    ): Promise<string | null> => {
+      const webglCanvas = glCanvasRef.current;
+      if (!webglCanvas) return null;
 
-    const prevSelectedTarget = selected3DTarget;
-    setIsCapturingSnapshot(true);
-    if (prevSelectedTarget) {
-      setSelected3DTarget(null);
-    }
-
-    try {
-      // Wait 2 animation frames so React + R3F + EffectComposer commit a completely clean frame
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-      );
-
-      const srcW = webglCanvas.width;
-      const srcH = webglCanvas.height;
-      if (srcW <= 0 || srcH <= 0) return null;
-
-      const maxWidth = 1440;
-      const scale = srcW > maxWidth ? maxWidth / srcW : 1;
-      const outW = Math.max(1, Math.round(srcW * scale));
-      const outH = Math.max(1, Math.round(srcH * scale));
-
-      const offscreen = document.createElement('canvas');
-      offscreen.width = outW;
-      offscreen.height = outH;
-      const ctx = offscreen.getContext('2d');
-      if (!ctx) {
-        return webglCanvas.toDataURL('image/jpeg', 0.92);
-      }
-
-      ctx.drawImage(webglCanvas, 0, 0, outW, outH);
-      return offscreen.toDataURL('image/jpeg', 0.92);
-    } catch (err) {
-      console.error('[Scene3D] Failed to capture 3D snapshot:', err);
-      return null;
-    } finally {
-      setIsCapturingSnapshot(false);
+      const prevSelectedTarget = selected3DTarget;
+      setIsCapturingSnapshot(true);
       if (prevSelectedTarget) {
-        setSelected3DTarget(prevSelectedTarget);
+        setSelected3DTarget(null);
       }
-    }
-  }, [selected3DTarget, setSelected3DTarget]);
+
+      try {
+        // Wait 2 animation frames so React + R3F + EffectComposer commit a completely clean frame
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        );
+
+        const srcW = webglCanvas.width;
+        const srcH = webglCanvas.height;
+        if (srcW <= 0 || srcH <= 0) return null;
+
+        const scale = srcW > maxWidth ? maxWidth / srcW : 1;
+        const outW = Math.max(1, Math.round(srcW * scale));
+        const outH = Math.max(1, Math.round(srcH * scale));
+
+        const offscreen = document.createElement('canvas');
+        offscreen.width = outW;
+        offscreen.height = outH;
+        const ctx = offscreen.getContext('2d');
+        if (!ctx) {
+          return mimeType === 'image/png'
+            ? webglCanvas.toDataURL('image/png')
+            : webglCanvas.toDataURL('image/jpeg', 0.92);
+        }
+
+        ctx.drawImage(webglCanvas, 0, 0, outW, outH);
+        return mimeType === 'image/png'
+          ? offscreen.toDataURL('image/png')
+          : offscreen.toDataURL('image/jpeg', 0.92);
+      } catch (err) {
+        console.error('[Scene3D] Failed to capture 3D snapshot:', err);
+        return null;
+      } finally {
+        setIsCapturingSnapshot(false);
+        if (prevSelectedTarget) {
+          setSelected3DTarget(prevSelectedTarget);
+        }
+      }
+    },
+    [selected3DTarget, setSelected3DTarget]
+  );
 
   const handleOpenPhotorealRender = useCallback(async () => {
-    const snapshot = await captureClean3DSnapshot();
+    const snapshot = await captureClean3DSnapshot('image/jpeg', 1440);
     if (snapshot) {
       setCapturedSnapshot(snapshot);
       setPhotorealSessionId((prev) => prev + 1);
       setIsPhotorealModalOpen(true);
     }
+  }, [captureClean3DSnapshot]);
+
+  const handleQuickSnapshotPng = useCallback(async (): Promise<boolean> => {
+    const pngDataUrl = await captureClean3DSnapshot('image/png', 2560);
+    if (!pngDataUrl) return false;
+    const link = document.createElement('a');
+    link.href = pngDataUrl;
+    link.download = `ArchStudio_3D_Snapshot_${Date.now()}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return true;
   }, [captureClean3DSnapshot]);
 
   // Footprint bounding box for centered ContactShadows and light target
@@ -355,6 +376,7 @@ export const Scene3D: React.FC = () => {
       <Viewer3DHUD
         onResetCamera={handleResetCamera}
         onOpenPhotorealRender={() => void handleOpenPhotorealRender()}
+        onQuickSnapshotPng={handleQuickSnapshotPng}
         isCapturingSnapshot={isCapturingSnapshot}
       />
 

@@ -176,7 +176,7 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
             <RoomLabelSprite
               key={room.id}
               name={room.name}
-              position={[room.x, 0.42, room.y]}
+              position={[room.x, Math.max(2.0, ceilingHeight - 0.35), room.y]}
             />
           ))}
     </group>

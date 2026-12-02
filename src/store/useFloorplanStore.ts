@@ -92,6 +92,7 @@ interface FloorplanStore extends ProjectState {
   toggleCutawayMode: () => void;
   setFocusedRoomId: (id: string | null) => void;
   toggleFovMode: () => void;
+  setCameraFov: (fov: number) => void;
   toggleAutoHideBlockingWalls: () => void;
   toggleHighQualityPostProcessing: () => void;
   toggleDarkStudioMode: () => void;
@@ -348,13 +349,14 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
 
     view3dSettings: {
       showCeiling: false,
-      showRoomLabels: true,
+      showRoomLabels: false,
       cameraMode: 'orbit',
       lightingPreset: 'day',
       timeOfDay: 13.0,
       cutawayMode: false,
       focusedRoomId: null,
       fovMode: 'wide',
+      cameraFov: 65,
       autoHideBlockingWalls: true,
       highQualityPostProcessing: true,
       darkStudioMode: false,
@@ -476,12 +478,27 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
         view3dSettings: { ...s.view3dSettings, focusedRoomId: id },
       })),
     toggleFovMode: () =>
-      set((s) => ({
-        view3dSettings: {
-          ...s.view3dSettings,
-          fovMode: s.view3dSettings.fovMode === 'wide' ? 'standard' : 'wide',
-        },
-      })),
+      set((s) => {
+        const nextMode = s.view3dSettings.fovMode === 'wide' ? 'standard' : 'wide';
+        return {
+          view3dSettings: {
+            ...s.view3dSettings,
+            fovMode: nextMode,
+            cameraFov: nextMode === 'wide' ? 72 : 55,
+          },
+        };
+      }),
+    setCameraFov: (fov) =>
+      set((s) => {
+        const clamped = Math.max(45, Math.min(85, Math.round(fov)));
+        return {
+          view3dSettings: {
+            ...s.view3dSettings,
+            cameraFov: clamped,
+            fovMode: clamped >= 65 ? 'wide' : 'standard',
+          },
+        };
+      }),
     toggleAutoHideBlockingWalls: () =>
       set((s) => ({
         view3dSettings: {

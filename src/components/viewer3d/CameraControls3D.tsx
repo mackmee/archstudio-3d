@@ -24,7 +24,7 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
   resetSignal = 0,
 }) => {
   const { gl } = useThree();
-  const { isTransformDragging, view3dSettings } = useFloorplanStore();
+  const { isTransformDragging, view3dSettings, setCameraMode3D } = useFloorplanStore();
   const orbitRef = useRef<OrbitControlsImpl | null>(null);
 
   // Walkthrough internal state
@@ -75,6 +75,11 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setCameraMode3D('orbit');
+        return;
+      }
       keysPressed.current[e.code] = true;
       keysPressed.current[e.key.toLowerCase()] = true;
     };
@@ -122,26 +127,20 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('mousemove', onMouseMove);
     };
-  }, [mode, gl]);
+  }, [mode, gl, setCameraMode3D]);
 
   // Frame Loop: Handles camera init & Walkthrough translation
   useFrame((state, delta) => {
     const activeCamera = state.camera;
 
-    // Dynamic Wide-Angle Architectural FOV
+    // Dynamic Continuous Architectural FOV (45° – 85°)
     if ('fov' in activeCamera && typeof (activeCamera as THREE.PerspectiveCamera).fov === 'number') {
       const pCam = activeCamera as THREE.PerspectiveCamera;
-      let targetFov = 55;
-      if (mode === 'walkthrough') {
-        targetFov = 72;
-      } else if (view3dSettings.focusedRoomId) {
-        targetFov = view3dSettings.fovMode === 'wide' ? 70 : 58;
-      } else {
-        targetFov = view3dSettings.fovMode === 'wide' ? 65 : 55;
-      }
+      const baseFov = view3dSettings.cameraFov ?? (view3dSettings.fovMode === 'wide' ? 72 : 55);
+      const targetFov = mode === 'walkthrough' ? Math.max(baseFov, 70) : baseFov;
 
       if (Math.abs(pCam.fov - targetFov) > 0.1) {
-        pCam.fov = THREE.MathUtils.lerp(pCam.fov, targetFov, 0.08);
+        pCam.fov = THREE.MathUtils.lerp(pCam.fov, targetFov, 0.1);
         pCam.updateProjectionMatrix();
       }
     }

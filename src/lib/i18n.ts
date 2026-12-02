@@ -167,6 +167,12 @@ export const translations = {
     presetModernLoft: 'Zamonaviy Loft',
     presetModernLoftDesc: 'G‘ishtli loft devor, dudlangan yong‘oq pol',
 
+    // Stage 9A: Studio Post-Processing & Dark Studio Backdrop
+    darkStudioToggle: 'Studiya Foni',
+    darkStudioTooltip: 'Qorong‘i arxitektura studiyasi foni va maket poydevori',
+    highQualityToggle: 'Sifat: Yuqori (SSAO)',
+    highQualityTooltip: 'Chuqur burchak soyalari (N8AO) va iliq LED jilosi (Bloom)',
+
     // 3D Design Sidebar
     tabMaterials: 'Materiallar',
     tabFurniture: 'Mebel & Jihoz',
@@ -538,6 +544,12 @@ export const translations = {
     presetScandiBrightDesc: 'Белоснежные стены, натуральный дуб',
     presetModernLoft: 'Темный Лофт',
     presetModernLoftDesc: 'Кирпичная кладка, темный орех паркет',
+
+    // Stage 9A: Studio Post-Processing & Dark Studio Backdrop
+    darkStudioToggle: 'Студийный Фон',
+    darkStudioTooltip: 'Темный архитектурный студийный фон с подиумом',
+    highQualityToggle: 'Качество: Макс (SSAO)',
+    highQualityTooltip: 'Глубокие тени в углах (N8AO) и мягкое свечение LED (Bloom)',
 
     // 3D Design Sidebar
     tabMaterials: 'Материалы',

@@ -21,6 +21,8 @@ import {
   Camera,
   Scan,
   Armchair,
+  Aperture,
+  Sparkles,
 } from 'lucide-react';
 import { autoFurnishFloorplan } from '@/lib/autoFurnish';
 
@@ -40,6 +42,8 @@ export const Viewer3DHUD: React.FC<Viewer3DHUDProps> = ({ onResetCamera }) => {
     setFocusedRoomId,
     toggleFovMode,
     toggleAutoHideBlockingWalls,
+    toggleHighQualityPostProcessing,
+    toggleDarkStudioMode,
     toggleCeiling3D,
     toggleRoomLabels3D,
     setCurrentMode,
@@ -177,6 +181,34 @@ export const Viewer3DHUD: React.FC<Viewer3DHUDProps> = ({ onResetCamera }) => {
             <Moon className="w-3.5 h-3.5" />
           </button>
         </div>
+
+        {/* Dark Studio Dollhouse Backdrop Toggle */}
+        <button
+          onClick={toggleDarkStudioMode}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+            view3dSettings.darkStudioMode
+              ? 'bg-slate-800 text-amber-300 border-amber-500/50 shadow-xs'
+              : 'bg-slate-100 dark:bg-slate-950/60 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 border-slate-200 dark:border-slate-800'
+          }`}
+          title={getTranslation(language, 'darkStudioTooltip')}
+        >
+          <Aperture className={`w-3.5 h-3.5 ${view3dSettings.darkStudioMode ? 'text-amber-400' : 'text-slate-500'}`} />
+          <span className="hidden md:inline">{getTranslation(language, 'darkStudioToggle')}</span>
+        </button>
+
+        {/* High Quality Post-Processing (N8AO + Selective Bloom) Toggle */}
+        <button
+          onClick={toggleHighQualityPostProcessing}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+            view3dSettings.highQualityPostProcessing
+              ? 'bg-purple-500/20 text-purple-700 dark:text-purple-300 border-purple-500/40 shadow-xs'
+              : 'bg-slate-100 dark:bg-slate-950/60 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 border-slate-200 dark:border-slate-800'
+          }`}
+          title={getTranslation(language, 'highQualityTooltip')}
+        >
+          <Sparkles className={`w-3.5 h-3.5 ${view3dSettings.highQualityPostProcessing ? 'text-purple-400' : 'text-slate-400'}`} />
+          <span className="hidden xl:inline">{getTranslation(language, 'highQualityToggle')}</span>
+        </button>
 
         {/* FOV Toggle: Standard vs Wide Angle */}
         <button

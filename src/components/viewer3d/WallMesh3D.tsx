@@ -13,6 +13,8 @@ interface WallMesh3DProps {
   wall: Wall;
   openings: Opening[];
   ceilingHeight: number;
+  coveLedSides?: { left: boolean; right: boolean };
+  ledGlowActive?: boolean;
 }
 
 interface WallSegmentBox {
@@ -28,6 +30,8 @@ export const WallMesh3D: React.FC<WallMesh3DProps> = ({
   wall,
   openings,
   ceilingHeight,
+  coveLedSides,
+  ledGlowActive = false,
 }) => {
   const {
     selected3DTarget,
@@ -246,6 +250,9 @@ export const WallMesh3D: React.FC<WallMesh3DProps> = ({
           selectedSide={selectedSide}
           hoveredSide={hoveredSide}
           opacity={wallOpacity}
+          ceilingHeight={ceilingHeight}
+          coveLedSides={coveLedSides}
+          ledGlowActive={ledGlowActive}
           onFacePointerMove={(side) => setHoveredSide(side)}
           onFacePointerOut={() => setHoveredSide(null)}
           onFaceClick={(side) => {
@@ -298,6 +305,9 @@ interface WallSegmentMeshProps {
   selectedSide: 'left' | 'right' | 'both' | null;
   hoveredSide: 'left' | 'right' | null;
   opacity: number;
+  ceilingHeight: number;
+  coveLedSides?: { left: boolean; right: boolean };
+  ledGlowActive: boolean;
   onFacePointerMove: (side: 'left' | 'right') => void;
   onFacePointerOut: () => void;
   onFaceClick: (side: 'left' | 'right') => void;
@@ -311,6 +321,9 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
   selectedSide,
   hoveredSide,
   opacity,
+  ceilingHeight,
+  coveLedSides,
+  ledGlowActive,
   onFacePointerMove,
   onFacePointerOut,
   onFaceClick,
@@ -396,6 +409,12 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
   const baseboardZB = -box.depth / 2 - baseboardThickness / 2 - zOffsetAntiZFighting;
 
   const isFullHeightWall = box.height >= 2.0;
+  const reachesCeiling = Math.abs(box.y + box.height / 2 - ceilingHeight) < 0.06;
+  const coveY = ceilingHeight - 0.075;
+  const coveLipY = ceilingHeight - 0.1;
+  const coveZOffset = box.depth / 2 + 0.012;
+  const showCoveLeft = reachesCeiling && ledGlowActive && Boolean(coveLedSides?.left) && opacity > 0.7;
+  const showCoveRight = reachesCeiling && ledGlowActive && Boolean(coveLedSides?.right) && opacity > 0.7;
 
   return (
     <group>
@@ -475,6 +494,49 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
             />
           </mesh>
         </>
+      )}
+
+      {/* Recessed Warm 3000K Ceiling LED Coves (Living Room & Kitchen Interior Perimeters) */}
+      {showCoveLeft && (
+        <group>
+          {/* Architectural Plaster / Aluminum Cove Lip */}
+          <mesh position={[box.x, coveLipY, coveZOffset + 0.01]}>
+            <boxGeometry args={[box.width, 0.025, 0.036]} />
+            <meshStandardMaterial color="#f1f5f9" roughness={0.65} />
+          </mesh>
+          {/* Warm 3000K HDR Emissive LED Strip (toneMapped=false for selective Bloom) */}
+          <mesh position={[box.x, coveY, coveZOffset]}>
+            <boxGeometry args={[box.width, 0.022, 0.012]} />
+            <meshStandardMaterial
+              color="#fff4d6"
+              emissive="#ffd27d"
+              emissiveIntensity={1.6}
+              toneMapped={false}
+              roughness={0.2}
+            />
+          </mesh>
+        </group>
+      )}
+
+      {showCoveRight && (
+        <group>
+          {/* Architectural Plaster / Aluminum Cove Lip */}
+          <mesh position={[box.x, coveLipY, -(coveZOffset + 0.01)]}>
+            <boxGeometry args={[box.width, 0.025, 0.036]} />
+            <meshStandardMaterial color="#f1f5f9" roughness={0.65} />
+          </mesh>
+          {/* Warm 3000K HDR Emissive LED Strip (toneMapped=false for selective Bloom) */}
+          <mesh position={[box.x, coveY, -coveZOffset]}>
+            <boxGeometry args={[box.width, 0.022, 0.012]} />
+            <meshStandardMaterial
+              color="#fff4d6"
+              emissive="#ffd27d"
+              emissiveIntensity={1.6}
+              toneMapped={false}
+              roughness={0.2}
+            />
+          </mesh>
+        </group>
       )}
     </group>
   );

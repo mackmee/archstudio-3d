@@ -6,11 +6,13 @@ import { Canvas } from '@react-three/fiber';
 import { Sky, ContactShadows } from '@react-three/drei';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { calculateLighting } from '@/lib/lightingEngine';
+import { getRoomBoundingWalls } from '@/lib/wallGeometry';
 import { WallMesh3D } from './WallMesh3D';
 import { CornerPillars3D } from './CornerPillars3D';
 import { FloorAndCeiling } from './FloorAndCeiling';
 import { FurnitureMesh3D } from './FurnitureMesh3D';
 import { CeilingFixtures3D } from './CeilingFixtures3D';
+import { PostProcessingEffects } from './PostProcessingEffects';
 import { CameraControls3D } from './CameraControls3D';
 import { Viewer3DHUD } from './Viewer3DHUD';
 import { SunTimeSlider } from './SunTimeSlider';
@@ -59,14 +61,60 @@ export const Scene3D: React.FC = () => {
     };
   }, [walls]);
 
+  // Identify inward wall faces of Living Rooms & Kitchens for recessed 3000K ceiling LED coves
+  const coveLedMap = useMemo(() => {
+    const map = new Map<string, { left: boolean; right: boolean }>();
+    if (!rooms.length || !walls.length) return map;
+
+    const coveRoomKeywords = [
+      'mehmon',
+      'zal',
+      'living',
+      'studi',
+      'oshxon',
+      'kitchen',
+      'гостин',
+      'зал',
+      'кухн',
+      'студ',
+    ];
+
+    rooms.forEach((room) => {
+      const lowerName = room.name.toLowerCase();
+      const isFeatureRoom = coveRoomKeywords.some((kw) => lowerName.includes(kw));
+      if (!isFeatureRoom) return;
+
+      const bounding = getRoomBoundingWalls(room, walls);
+      bounding.forEach(({ wallId, inwardSide }) => {
+        const entry = map.get(wallId) || { left: false, right: false };
+        if (inwardSide === 'left') entry.left = true;
+        if (inwardSide === 'right') entry.right = true;
+        map.set(wallId, entry);
+      });
+    });
+
+    return map;
+  }, [rooms, walls]);
+
   // Continuous Architectural Lighting Engine
   const currentTime = view3dSettings.timeOfDay ?? 13.0;
   const lighting = useMemo(() => calculateLighting(currentTime), [currentTime]);
 
+  const darkStudioMode = Boolean(view3dSettings.darkStudioMode);
+  const highQualityPostProcessing = Boolean(view3dSettings.highQualityPostProcessing);
+
+  // In Dark Studio Mode or Sunset/Night, activate warm 3000K architectural interior glow & LED coves
+  const effectiveInteriorLightIntensity = darkStudioMode
+    ? Math.max(lighting.interiorLightIntensity, 1.35)
+    : lighting.interiorLightIntensity;
+  const isWarmGlowActive = effectiveInteriorLightIntensity > 0.15;
+
+  const containerBgColor = darkStudioMode ? '#121418' : lighting.bgColor;
+
   return (
     <div
       className="relative w-full h-full overflow-hidden select-none transition-colors duration-500"
-      style={{ backgroundColor: lighting.bgColor }}
+      style={{ backgroundColor: containerBgColor }}
     >
       {/* 3D WebGL Canvas with ACESFilmic ToneMapping & Soft Shadows */}
       <Canvas
@@ -81,30 +129,41 @@ export const Scene3D: React.FC = () => {
         onPointerMissed={() => setSelected3DTarget(null)}
         className="block w-full h-full outline-none"
       >
-        {/* Physical Atmospheric Sky with Rayleigh-Mie Scattering */}
-        <Sky
-          sunPosition={lighting.skySunPosition}
-          turbidity={lighting.skyTurbidity}
-          rayleigh={lighting.skyRayleigh}
-          mieCoefficient={lighting.skyMieCoefficient}
-          mieDirectionalG={lighting.skyMieDirectionalG}
-        />
+        {/* Backdrop: Luxury Obsidian Studio Void vs Dynamic Physical Sky */}
+        {darkStudioMode ? (
+          <>
+            <color attach="background" args={['#121418']} />
+            <fog attach="fog" args={['#121418', 32, 85]} />
+          </>
+        ) : (
+          <Sky
+            sunPosition={lighting.skySunPosition}
+            turbidity={lighting.skyTurbidity}
+            rayleigh={lighting.skyRayleigh}
+            mieCoefficient={lighting.skyMieCoefficient}
+            mieDirectionalG={lighting.skyMieDirectionalG}
+          />
+        )}
 
         {/* Dynamic Studio Ambient & Hemisphere Fill Lighting */}
         <ambientLight
-          color={lighting.ambientColor}
-          intensity={lighting.ambientIntensity}
+          color={darkStudioMode ? '#f5efe6' : lighting.ambientColor}
+          intensity={darkStudioMode ? 0.34 : lighting.ambientIntensity}
         />
         <hemisphereLight
-          args={[lighting.hemiSky, lighting.hemiGround, lighting.hemiIntensity]}
+          args={[
+            darkStudioMode ? '#fdebd0' : lighting.hemiSky,
+            darkStudioMode ? '#14171f' : lighting.hemiGround,
+            darkStudioMode ? 0.42 : lighting.hemiIntensity,
+          ]}
           position={[0, 50, 0]}
         />
 
-        {/* Moving Sun Directional Light with Soft PCF Shadows & Acne Prevention */}
+        {/* Moving Sun / Studio Key Directional Light with Soft PCF Shadows */}
         <directionalLight
-          position={lighting.sunPos}
-          color={lighting.sunColor}
-          intensity={lighting.sunIntensity}
+          position={darkStudioMode ? [14, 20, 12] : lighting.sunPos}
+          color={darkStudioMode ? '#fff3e0' : lighting.sunColor}
+          intensity={darkStudioMode ? 1.15 : lighting.sunIntensity}
           castShadow
           shadow-mapSize-width={2048}
           shadow-mapSize-height={2048}
@@ -118,15 +177,24 @@ export const Scene3D: React.FC = () => {
           shadow-normalBias={0.02}
         />
 
+        {/* Subtle Cool Rim Light in Dark Studio Mode to define exterior silhouettes */}
+        {darkStudioMode && (
+          <directionalLight
+            position={[-14, 12, -14]}
+            color="#94a3b8"
+            intensity={0.35}
+          />
+        )}
+
         {/* Modern Warm Architectural Ceiling Chandeliers in Every Room */}
         <CeilingFixtures3D
           rooms={rooms}
           ceilingHeight={ceilingHeight}
-          interiorLightIntensity={lighting.interiorLightIntensity}
+          interiorLightIntensity={effectiveInteriorLightIntensity}
           furniture={furniture}
         />
 
-        {/* Floor, Ceiling, Ground Plane & Room Labels */}
+        {/* Floor, Ceiling, Ground Plane, Dark Studio Plinth & Room Labels */}
         <FloorAndCeiling
           walls={walls}
           rooms={rooms}
@@ -135,20 +203,22 @@ export const Scene3D: React.FC = () => {
           showRoomLabels={view3dSettings.showRoomLabels}
         />
 
-        {/* Parametric Wall Meshes with Cutouts, Doors & Windows */}
+        {/* Parametric Wall Meshes with Cutouts, Doors, Windows & Recessed 3000K LED Coves */}
         {walls.map((wall) => (
           <WallMesh3D
             key={wall.id}
             wall={wall}
             openings={openings}
             ceilingHeight={ceilingHeight}
+            coveLedSides={coveLedMap.get(wall.id)}
+            ledGlowActive={isWarmGlowActive}
           />
         ))}
 
         {/* Seamless 3D Wall Corner Pillars & Baseboard Corner Wraps */}
         <CornerPillars3D walls={walls} ceilingHeight={ceilingHeight} />
 
-        {/* Placed 3D Furniture & Curtains */}
+        {/* Placed 3D Luxury Designer Furniture & Curtains */}
         {furniture.map((item) => (
           <FurnitureMesh3D key={item.id} item={item} />
         ))}
@@ -156,11 +226,14 @@ export const Scene3D: React.FC = () => {
         {/* Soft Ambient Contact Shadows at Floor Level (Slightly above floor y=0.005) */}
         <ContactShadows
           position={[bounds.centerX, 0.005, bounds.centerZ]}
-          opacity={lighting.contactShadowOpacity}
+          opacity={darkStudioMode ? 0.72 : lighting.contactShadowOpacity}
           scale={Math.max(bounds.width, bounds.depth) * 1.3}
           blur={2.0}
           far={8}
         />
+
+        {/* Studio Post-Processing: N8AO Deep Corner Shadows + Selective Warm Bloom */}
+        <PostProcessingEffects enabled={highQualityPostProcessing} />
 
         {/* Camera Controls (Orbit Dollhouse / Interior Walkthrough) */}
         <CameraControls3D

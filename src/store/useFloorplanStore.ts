@@ -93,6 +93,8 @@ interface FloorplanStore extends ProjectState {
   setFocusedRoomId: (id: string | null) => void;
   toggleFovMode: () => void;
   toggleAutoHideBlockingWalls: () => void;
+  toggleHighQualityPostProcessing: () => void;
+  toggleDarkStudioMode: () => void;
   setSelected3DTarget: (target: Selected3DTarget | null) => void;
   applyMaterialToRoom: (roomId: string, materialId: string) => number;
 
@@ -354,6 +356,8 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
       focusedRoomId: null,
       fovMode: 'wide',
       autoHideBlockingWalls: true,
+      highQualityPostProcessing: true,
+      darkStudioMode: false,
     },
     selected3DTarget: null,
     isTransformDragging: false,
@@ -483,6 +487,20 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
         view3dSettings: {
           ...s.view3dSettings,
           autoHideBlockingWalls: !s.view3dSettings.autoHideBlockingWalls,
+        },
+      })),
+    toggleHighQualityPostProcessing: () =>
+      set((s) => ({
+        view3dSettings: {
+          ...s.view3dSettings,
+          highQualityPostProcessing: !s.view3dSettings.highQualityPostProcessing,
+        },
+      })),
+    toggleDarkStudioMode: () =>
+      set((s) => ({
+        view3dSettings: {
+          ...s.view3dSettings,
+          darkStudioMode: !s.view3dSettings.darkStudioMode,
         },
       })),
     setSelected3DTarget: (target) => set({ selected3DTarget: target }),

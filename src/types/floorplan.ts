@@ -104,6 +104,8 @@ export interface View3DSettings {
   focusedRoomId: string | null;
   fovMode: 'standard' | 'wide'; // Standard (55°) vs Wide (70-72°)
   autoHideBlockingWalls: boolean; // Auto-fade walls between camera and target
+  highQualityPostProcessing: boolean; // N8AO + Selective Bloom
+  darkStudioMode: boolean; // Obsidian architectural dollhouse studio backdrop
 }
 
 export interface Selected3DTarget {

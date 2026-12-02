@@ -42,6 +42,7 @@ export const PhotorealRenderModal: React.FC<PhotorealRenderModalProps> = ({
   const [lightingMood, setLightingMood] = useState<LightingMoodKey>(initialLightingMood);
   const [afterImage, setAfterImage] = useState<string | null>(null);
   const [usedModel, setUsedModel] = useState<string | null>(null);
+  const [renderEngine, setRenderEngine] = useState<'gemini-native' | 'flux-vision-fallback' | null>(null);
   const [isRendering, setIsRendering] = useState(Boolean(beforeImage));
   const [error, setError] = useState<string | null>(null);
   const [sliderPercent, setSliderPercent] = useState(50);
@@ -57,7 +58,13 @@ export const PhotorealRenderModal: React.FC<PhotorealRenderModalProps> = ({
       targetStyle: InteriorPresetKey,
       targetMood: LightingMoodKey,
       signal: AbortSignal
-    ): Promise<{ imageDataUrl?: string; usedModel?: string; error?: string; aborted?: boolean }> => {
+    ): Promise<{
+      imageDataUrl?: string;
+      usedModel?: string;
+      renderEngine?: 'gemini-native' | 'flux-vision-fallback';
+      error?: string;
+      aborted?: boolean;
+    }> => {
       try {
         const res = await fetch('/api/ai/render-interior', {
           method: 'POST',
@@ -76,6 +83,7 @@ export const PhotorealRenderModal: React.FC<PhotorealRenderModalProps> = ({
           success?: boolean;
           imageDataUrl?: string;
           usedModel?: string;
+          renderEngine?: 'gemini-native' | 'flux-vision-fallback';
           error?: string;
         };
         try {
@@ -104,6 +112,7 @@ export const PhotorealRenderModal: React.FC<PhotorealRenderModalProps> = ({
         return {
           imageDataUrl: json.imageDataUrl,
           usedModel: json.usedModel || 'gemini-2.5-flash-image',
+          renderEngine: json.renderEngine || 'gemini-native',
         };
       } catch (err: unknown) {
         if ((err as { name?: string })?.name === 'AbortError' || signal.aborted) {
@@ -141,6 +150,7 @@ export const PhotorealRenderModal: React.FC<PhotorealRenderModalProps> = ({
           } else {
             setAfterImage(result.imageDataUrl);
             setUsedModel(result.usedModel || 'gemini-2.5-flash-image');
+            setRenderEngine(result.renderEngine || 'gemini-native');
             setSliderPercent(50);
           }
           setIsRendering(false);
@@ -178,6 +188,7 @@ export const PhotorealRenderModal: React.FC<PhotorealRenderModalProps> = ({
       } else {
         setAfterImage(result.imageDataUrl);
         setUsedModel(result.usedModel || 'gemini-2.5-flash-image');
+        setRenderEngine(result.renderEngine || 'gemini-native');
         setSliderPercent(50);
       }
       setIsRendering(false);
@@ -315,9 +326,19 @@ export const PhotorealRenderModal: React.FC<PhotorealRenderModalProps> = ({
                   <span>{roomName || getTranslation(language, 'photorealWholeHouse')}</span>
                 </span>
                 {usedModel && (
-                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hidden sm:inline-flex items-center gap-1">
+                  <span
+                    className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full border hidden sm:inline-flex items-center gap-1 ${
+                      renderEngine === 'flux-vision-fallback'
+                        ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30'
+                        : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                    }`}
+                  >
                     <CheckCircle2 className="w-3 h-3" />
-                    <span>{usedModel}</span>
+                    <span>
+                      {renderEngine === 'flux-vision-fallback'
+                        ? `Flux Vision · ${usedModel}`
+                        : `Gemini Native · ${usedModel}`}
+                    </span>
                   </span>
                 )}
               </div>

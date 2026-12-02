@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import * as THREE from 'three';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
 import { Sky, ContactShadows } from '@react-three/drei';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { calculateLighting } from '@/lib/lightingEngine';
@@ -17,7 +17,30 @@ import { CameraControls3D } from './CameraControls3D';
 import { Viewer3DHUD } from './Viewer3DHUD';
 import { SunTimeSlider } from './SunTimeSlider';
 import { DesignSidebar } from './DesignSidebar';
+import { PhotorealRenderModal } from './PhotorealRenderModal';
 import { Sparkles, Layers } from 'lucide-react';
+
+interface CanvasSnapshotBridgeProps {
+  glCanvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
+}
+
+/**
+ * Exposes the active Three.js WebGL DOM canvas to Scene3D for clean snapshot capture.
+ */
+const CanvasSnapshotBridge: React.FC<CanvasSnapshotBridgeProps> = ({ glCanvasRef }) => {
+  const { gl } = useThree();
+
+  useEffect(() => {
+    glCanvasRef.current = gl.domElement;
+    return () => {
+      if (glCanvasRef.current === gl.domElement) {
+        glCanvasRef.current = null;
+      }
+    };
+  }, [gl, glCanvasRef]);
+
+  return null;
+};
 
 export const Scene3D: React.FC = () => {
   const {
@@ -27,16 +50,82 @@ export const Scene3D: React.FC = () => {
     furniture,
     ceilingHeight,
     view3dSettings,
+    selected3DTarget,
     loadSamplePlan,
     setCurrentMode,
     setSelected3DTarget,
   } = useFloorplanStore();
 
   const [resetSignal, setResetSignal] = useState(0);
+  const [isCapturingSnapshot, setIsCapturingSnapshot] = useState(false);
+  const [capturedSnapshot, setCapturedSnapshot] = useState<string | null>(null);
+  const [photorealSessionId, setPhotorealSessionId] = useState(0);
+  const [isPhotorealModalOpen, setIsPhotorealModalOpen] = useState(false);
+
+  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const handleResetCamera = () => {
     setResetSignal((prev) => prev + 1);
   };
+
+  /**
+   * Captures a clean, label-free 3D viewport JPEG (max 1440px wide, quality 0.92).
+   * Temporarily hides floating RoomLabelSprites and 3D selection gizmos for 2 frames.
+   */
+  const captureClean3DSnapshot = useCallback(async (): Promise<string | null> => {
+    const webglCanvas = glCanvasRef.current;
+    if (!webglCanvas) return null;
+
+    const prevSelectedTarget = selected3DTarget;
+    setIsCapturingSnapshot(true);
+    if (prevSelectedTarget) {
+      setSelected3DTarget(null);
+    }
+
+    try {
+      // Wait 2 animation frames so React + R3F + EffectComposer commit a completely clean frame
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      );
+
+      const srcW = webglCanvas.width;
+      const srcH = webglCanvas.height;
+      if (srcW <= 0 || srcH <= 0) return null;
+
+      const maxWidth = 1440;
+      const scale = srcW > maxWidth ? maxWidth / srcW : 1;
+      const outW = Math.max(1, Math.round(srcW * scale));
+      const outH = Math.max(1, Math.round(srcH * scale));
+
+      const offscreen = document.createElement('canvas');
+      offscreen.width = outW;
+      offscreen.height = outH;
+      const ctx = offscreen.getContext('2d');
+      if (!ctx) {
+        return webglCanvas.toDataURL('image/jpeg', 0.92);
+      }
+
+      ctx.drawImage(webglCanvas, 0, 0, outW, outH);
+      return offscreen.toDataURL('image/jpeg', 0.92);
+    } catch (err) {
+      console.error('[Scene3D] Failed to capture 3D snapshot:', err);
+      return null;
+    } finally {
+      setIsCapturingSnapshot(false);
+      if (prevSelectedTarget) {
+        setSelected3DTarget(prevSelectedTarget);
+      }
+    }
+  }, [selected3DTarget, setSelected3DTarget]);
+
+  const handleOpenPhotorealRender = useCallback(async () => {
+    const snapshot = await captureClean3DSnapshot();
+    if (snapshot) {
+      setCapturedSnapshot(snapshot);
+      setPhotorealSessionId((prev) => prev + 1);
+      setIsPhotorealModalOpen(true);
+    }
+  }, [captureClean3DSnapshot]);
 
   // Footprint bounding box for centered ContactShadows and light target
   const bounds = useMemo(() => {
@@ -111,16 +200,28 @@ export const Scene3D: React.FC = () => {
 
   const containerBgColor = darkStudioMode ? '#121418' : lighting.bgColor;
 
+  const focusedRoomName = useMemo(() => {
+    if (!view3dSettings.focusedRoomId) return '';
+    return rooms.find((r) => r.id === view3dSettings.focusedRoomId)?.name || '';
+  }, [rooms, view3dSettings.focusedRoomId]);
+
+  const initialRenderMood: 'day' | 'sunset' | 'night' = useMemo(() => {
+    if (darkStudioMode || currentTime >= 19.8) return 'night';
+    if (currentTime < 7.5 || currentTime >= 17.0) return 'sunset';
+    return 'day';
+  }, [darkStudioMode, currentTime]);
+
   return (
     <div
       className="relative w-full h-full overflow-hidden select-none transition-colors duration-500"
       style={{ backgroundColor: containerBgColor }}
     >
-      {/* 3D WebGL Canvas with ACESFilmic ToneMapping & Soft Shadows */}
+      {/* 3D WebGL Canvas with preserveDrawingBuffer, ACESFilmic ToneMapping & Soft Shadows */}
       <Canvas
         shadows
         camera={{ position: [10, 9, 10], fov: 55, near: 0.1, far: 200 }}
         gl={{
+          preserveDrawingBuffer: true,
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
@@ -129,6 +230,8 @@ export const Scene3D: React.FC = () => {
         onPointerMissed={() => setSelected3DTarget(null)}
         className="block w-full h-full outline-none"
       >
+        <CanvasSnapshotBridge glCanvasRef={glCanvasRef} />
+
         {/* Backdrop: Luxury Obsidian Studio Void vs Dynamic Physical Sky */}
         {darkStudioMode ? (
           <>
@@ -200,7 +303,7 @@ export const Scene3D: React.FC = () => {
           rooms={rooms}
           ceilingHeight={ceilingHeight}
           showCeiling={view3dSettings.showCeiling}
-          showRoomLabels={view3dSettings.showRoomLabels}
+          showRoomLabels={view3dSettings.showRoomLabels && !isCapturingSnapshot}
         />
 
         {/* Parametric Wall Meshes with Cutouts, Doors, Windows & Recessed 3000K LED Coves */}
@@ -249,10 +352,26 @@ export const Scene3D: React.FC = () => {
       <SunTimeSlider />
 
       {/* Floating HUD Controls at Bottom-Center */}
-      <Viewer3DHUD onResetCamera={handleResetCamera} />
+      <Viewer3DHUD
+        onResetCamera={handleResetCamera}
+        onOpenPhotorealRender={() => void handleOpenPhotorealRender()}
+        isCapturingSnapshot={isCapturingSnapshot}
+      />
 
       {/* Unified 3D Design Studio Sidebar (Materials & Furniture Tabs) */}
       <DesignSidebar />
+
+      {/* 1-Click Photorealistic AI Interior Render + Interactive Before/After Modal */}
+      {isPhotorealModalOpen && capturedSnapshot && (
+        <PhotorealRenderModal
+          key={photorealSessionId}
+          isOpen={isPhotorealModalOpen}
+          onClose={() => setIsPhotorealModalOpen(false)}
+          beforeImage={capturedSnapshot}
+          roomName={focusedRoomName}
+          initialLightingMood={initialRenderMood}
+        />
+      )}
 
       {/* Empty State Overlay if no walls exist */}
       {walls.length === 0 && (

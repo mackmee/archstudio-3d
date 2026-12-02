@@ -28,9 +28,15 @@ import { autoFurnishFloorplan } from '@/lib/autoFurnish';
 
 interface Viewer3DHUDProps {
   onResetCamera: () => void;
+  onOpenPhotorealRender: () => void;
+  isCapturingSnapshot?: boolean;
 }
 
-export const Viewer3DHUD: React.FC<Viewer3DHUDProps> = ({ onResetCamera }) => {
+export const Viewer3DHUD: React.FC<Viewer3DHUDProps> = ({
+  onResetCamera,
+  onOpenPhotorealRender,
+  isCapturingSnapshot = false,
+}) => {
   const {
     rooms,
     walls,
@@ -208,6 +214,17 @@ export const Viewer3DHUD: React.FC<Viewer3DHUDProps> = ({ onResetCamera }) => {
         >
           <Sparkles className={`w-3.5 h-3.5 ${view3dSettings.highQualityPostProcessing ? 'text-purple-400' : 'text-slate-400'}`} />
           <span className="hidden xl:inline">{getTranslation(language, 'highQualityToggle')}</span>
+        </button>
+
+        {/* Prominent 1-Click Photorealistic AI Interior Render Button */}
+        <button
+          onClick={onOpenPhotorealRender}
+          disabled={isCapturingSnapshot || walls.length === 0}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:via-orange-400 hover:to-rose-400 text-white shadow-lg shadow-orange-500/30 ring-1 ring-amber-300/50 transition transform hover:scale-[1.02] cursor-pointer disabled:opacity-50"
+          title={getTranslation(language, 'photorealRenderTooltip')}
+        >
+          <Sparkles className={`w-3.5 h-3.5 text-amber-100 ${isCapturingSnapshot ? 'animate-spin' : 'animate-pulse'}`} />
+          <span>{getTranslation(language, 'photorealRenderBtn')}</span>
         </button>
 
         {/* FOV Toggle: Standard vs Wide Angle */}

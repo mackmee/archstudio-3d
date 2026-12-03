@@ -20,6 +20,183 @@ interface HttpsResponse {
   data: string;
 }
 
+interface DiscoveredModelCache {
+  models: string[];
+  fetchedAt: number;
+  keyFingerprint: string;
+}
+
+const MODEL_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+let discoveredModelsCache: DiscoveredModelCache | null = null;
+
+const STATIC_VISION_FALLBACK_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+  'gemini-2.0-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-1.5-flash',
+];
+
+/**
+ * Reliable IPv4-first HTTPS GET helper for Gemini model discovery
+ */
+function getHttpsRequest(
+  urlString: string,
+  apiKey: string,
+  timeoutMs = 8000
+): Promise<HttpsResponse> {
+  return new Promise((resolve, reject) => {
+    const parsedUrl = new URL(urlString);
+
+    const options: https.RequestOptions = {
+      hostname: parsedUrl.hostname,
+      port: parsedUrl.port || 443,
+      path: parsedUrl.pathname + parsedUrl.search,
+      method: 'GET',
+      family: 4, // Strictly IPv4
+      timeout: timeoutMs,
+      headers: {
+        'User-Agent': 'ArchStudio-3D/1.0',
+        'x-goog-api-key': apiKey,
+      },
+    };
+
+    const req = https.request(options, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        body += chunk;
+      });
+      res.on('end', () => {
+        resolve({
+          statusCode: res.statusCode || 200,
+          statusMessage: res.statusMessage || '',
+          data: body,
+        });
+      });
+    });
+
+    req.on('timeout', () => {
+      req.destroy();
+      const err = new Error(`Model discovery timed out after ${timeoutMs / 1000}s`);
+      (err as unknown as { code: string }).code = 'ETIMEDOUT';
+      reject(err);
+    });
+
+    req.on('error', (err) => {
+      reject(err);
+    });
+
+    req.end();
+  });
+}
+
+/**
+ * Dynamically discovers and ranks vision-capable Gemini models available on the user's API key
+ * so 404 errors on retired/unavailable slugs are skipped automatically.
+ */
+async function discoverVisionModels(apiKey: string): Promise<string[]> {
+  const keyFingerprint = apiKey.slice(-6);
+  const now = Date.now();
+  if (
+    discoveredModelsCache &&
+    discoveredModelsCache.keyFingerprint === keyFingerprint &&
+    now - discoveredModelsCache.fetchedAt < MODEL_CACHE_TTL_MS &&
+    discoveredModelsCache.models.length > 0
+  ) {
+    return discoveredModelsCache.models;
+  }
+
+  try {
+    const res = await getHttpsRequest(
+      'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',
+      apiKey,
+      8000
+    );
+
+    if (res.statusCode < 400) {
+      const parsed = JSON.parse(res.data) as {
+        models?: Array<{
+          name?: string;
+          supportedGenerationMethods?: string[];
+        }>;
+      };
+
+      const excludedPatterns = [
+        'embedding',
+        'imagen',
+        'veo',
+        'aqa',
+        'tts',
+        'audio',
+        'live',
+        'robotics',
+        'computer-use',
+        'image-generation',
+        '-image',
+        'gemma',
+      ];
+
+      const validNames = (parsed.models || [])
+        .filter((m) => {
+          const methods = m.supportedGenerationMethods || [];
+          if (!methods.includes('generateContent')) return false;
+          const shortName = (m.name || '').replace(/^models\//, '').toLowerCase();
+          if (!shortName.startsWith('gemini-')) return false;
+          if (excludedPatterns.some((pat) => shortName.includes(pat))) return false;
+          return shortName.includes('flash') || shortName.includes('pro');
+        })
+        .map((m) => (m.name || '').replace(/^models\//, ''));
+
+      if (validNames.length > 0) {
+        const availableSet = new Set(validNames);
+        const preferredOrder = [
+          'gemini-2.5-flash',
+          'gemini-2.5-pro',
+          'gemini-2.0-flash',
+          'gemini-2.5-flash-lite',
+          'gemini-2.0-flash-001',
+          'gemini-1.5-flash',
+          'gemini-1.5-pro',
+        ];
+
+        const ranked: string[] = [];
+        for (const pref of preferredOrder) {
+          if (availableSet.has(pref) && !ranked.includes(pref)) {
+            ranked.push(pref);
+          }
+        }
+
+        // Append any other discovered stable flash/pro models first, then preview models last
+        const remainingStable = validNames.filter(
+          (n) => !ranked.includes(n) && !n.includes('preview') && !n.includes('exp')
+        );
+        const remainingPreview = validNames.filter(
+          (n) => !ranked.includes(n) && (n.includes('preview') || n.includes('exp'))
+        );
+
+        const finalModels = [...ranked, ...remainingStable, ...remainingPreview].slice(0, 8);
+        if (finalModels.length > 0) {
+          discoveredModelsCache = {
+            models: finalModels,
+            fetchedAt: now,
+            keyFingerprint,
+          };
+          console.log('[Gemini Scanner] Discovered vision models:', finalModels.join(', '));
+          return finalModels;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn(
+      '[Gemini Scanner] Dynamic model discovery failed, using static fallback:',
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+
+  return STATIC_VISION_FALLBACK_MODELS;
+}
+
 /**
  * Reliable Node https.request helper with family: 4 and custom timeout
  */
@@ -136,8 +313,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Strip data URL scheme prefix if present
-    const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+    // Extract actual mimeType from data URL if present and cleanly strip base64 prefix
+    const dataUrlMatch = String(imageBase64).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,([\s\S]+)$/);
+    const resolvedMimeType = dataUrlMatch ? dataUrlMatch[1] : mimeType || 'image/jpeg';
+    const cleanBase64 = (
+      dataUrlMatch
+        ? dataUrlMatch[2]
+        : String(imageBase64).replace(/^data:[^;]+;base64,/, '')
+    ).replace(/\s+/g, '');
 
     const systemPrompt = `You are a world-class architectural AI engineer specialized in parsing 2D floor plans, blueprints, and architectural layouts into precise CAD vector entities.
 Your job is to thoroughly detect:
@@ -206,15 +389,10 @@ Return ONLY valid JSON matching this schema:
   ]
 }`;
 
-    // Multi-Model Fallback Chain in exact priority order
-    const candidateModels = [
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-      'gemini-2.0-flash',
-      'gemini-2.5-pro',
-      'gemini-3-flash-preview',
-    ];
+    // Dynamically discover & rank active vision-capable models on the user's API key
+    const candidateModels = await discoverVisionModels(apiKey);
 
+    // Clean, universally supported payload (no preview-only thinkingConfig or strict responseSchema)
     const payload = {
       contents: [
         {
@@ -222,7 +400,7 @@ Return ONLY valid JSON matching this schema:
             { text: systemPrompt },
             {
               inlineData: {
-                mimeType,
+                mimeType: resolvedMimeType,
                 data: cleanBase64,
               },
             },
@@ -230,8 +408,8 @@ Return ONLY valid JSON matching this schema:
         },
       ],
       generationConfig: {
+        temperature: 0.15,
         responseMimeType: 'application/json',
-        temperature: 0.1,
       },
     };
 
@@ -346,11 +524,17 @@ Return ONLY valid JSON matching this schema:
 
     let parsed: AiFloorplanResponse;
     try {
-      const cleanJson = candidateText
+      let cleanJson = candidateText
         .replace(/^```json\s*/i, '')
         .replace(/^```\s*/i, '')
         .replace(/\s*```$/i, '')
         .trim();
+      // Resilient fallback: extract outermost JSON object if model wrapped text around it
+      const firstBrace = cleanJson.indexOf('{');
+      const lastBrace = cleanJson.lastIndexOf('}');
+      if (firstBrace !== -1 && lastBrace > firstBrace) {
+        cleanJson = cleanJson.slice(firstBrace, lastBrace + 1);
+      }
       parsed = JSON.parse(cleanJson);
     } catch {
       console.error('Failed to parse Gemini candidate text:', candidateText);

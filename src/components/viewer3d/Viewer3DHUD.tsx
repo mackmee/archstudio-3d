@@ -82,11 +82,11 @@ export const Viewer3DHUD: React.FC<Viewer3DHUDProps> = ({
       {/* Floating Quick-Action Pill for Selected 3D Furniture */}
       {selectedFurniture && !isMenuOpen && (
         <div className="absolute inset-x-0 bottom-20 pointer-events-none z-30 flex justify-center px-3 select-none animate-in fade-in slide-in-from-bottom-2 duration-150">
-          <div className="pointer-events-auto bg-white/95 dark:bg-slate-950/92 backdrop-blur-xl border border-cyan-500/40 px-3 py-1.5 rounded-2xl shadow-2xl flex flex-wrap items-center gap-2 max-w-[95vw]">
+          <div className="pointer-events-auto bg-white/95 dark:bg-slate-950/92 backdrop-blur-xl border border-cyan-500/40 px-3 py-1.5 rounded-2xl shadow-2xl flex flex-wrap items-center justify-center gap-2 max-w-[calc(100%-1.5rem)]">
             {/* Item Title + Drag Hint */}
-            <div className="flex items-center gap-1.5 pr-1 border-r border-slate-200 dark:border-slate-800">
+            <div className="flex items-center gap-1.5 pr-1.5 border-r border-slate-200 dark:border-slate-800">
               <Move className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
-              <span className="text-xs font-bold text-slate-900 dark:text-white max-w-[140px] truncate">
+              <span className="text-xs font-bold text-slate-900 dark:text-white max-w-[130px] truncate">
                 {furnitureNames[selectedFurniture.catalogId]?.[language] || selectedFurniture.name}
               </span>
             </div>
@@ -113,26 +113,35 @@ export const Viewer3DHUD: React.FC<Viewer3DHUDProps> = ({
               </button>
             </div>
 
-            {/* 2. Scale Presets (0.85x / 1.0x / 1.15x) */}
-            <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-800">
-              {[0.85, 1.0, 1.15].map((sc) => {
-                const isActive = Math.abs(selectedFurniture.scale - sc) < 0.03;
-                return (
-                  <button
-                    key={sc}
-                    type="button"
-                    onClick={() => updateFurniture(selectedFurniture.id, { scale: sc })}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-mono font-bold transition cursor-pointer ${
-                      isActive
-                        ? 'bg-cyan-500 text-slate-950 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
-                    }`}
-                    title={getTranslation(language, 'furnActionScale')}
-                  >
-                    {sc}x
-                  </button>
-                );
-              })}
+            {/* 2. Continuous Free Scale Slider (40% – 250%) */}
+            <div
+              className="flex items-center gap-2 bg-slate-100 dark:bg-slate-900 px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-800"
+              title={getTranslation(language, 'furnActionScale')}
+            >
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 hidden sm:inline">
+                {getTranslation(language, 'furnScaleLabel')}
+              </span>
+              <input
+                type="range"
+                min={0.4}
+                max={2.5}
+                step={0.05}
+                value={Math.max(0.4, Math.min(2.5, selectedFurniture.scale))}
+                onChange={(e) =>
+                  updateFurniture(selectedFurniture.id, {
+                    scale: Number(parseFloat(e.target.value).toFixed(2)),
+                  })
+                }
+                className="w-20 sm:w-24 h-1.5 rounded-lg appearance-none cursor-pointer accent-cyan-500 bg-slate-300 dark:bg-slate-700"
+              />
+              <button
+                type="button"
+                onClick={() => updateFurniture(selectedFurniture.id, { scale: 1.0 })}
+                className="text-[11px] font-mono font-bold text-cyan-700 dark:text-cyan-300 bg-cyan-500/15 hover:bg-cyan-500/25 px-1.5 py-0.5 rounded-md min-w-[42px] text-center transition cursor-pointer"
+                title={getTranslation(language, 'furnScaleResetHint')}
+              >
+                {Math.round(selectedFurniture.scale * 100)}%
+              </button>
             </div>
 
             {/* 3. Duplicate (+0.6m) */}
@@ -170,9 +179,9 @@ export const Viewer3DHUD: React.FC<Viewer3DHUDProps> = ({
         </div>
       )}
 
-      {/* Single-Row Clean Minimalist Bottom Dock */}
+      {/* Single-Row Clean Minimalist Bottom Dock (Strictly scoped inside 3D canvas flex container) */}
       <div className="absolute inset-x-0 bottom-4 pointer-events-none z-30 flex justify-center px-3 select-none">
-        <div className="pointer-events-auto bg-white/92 dark:bg-slate-950/88 backdrop-blur-xl border border-slate-200 dark:border-white/12 px-2 py-1.5 rounded-2xl shadow-2xl flex items-center gap-1.5 sm:gap-2 max-w-[96vw] overflow-x-auto">
+        <div className="pointer-events-auto bg-white/92 dark:bg-slate-950/88 backdrop-blur-xl border border-slate-200 dark:border-white/12 px-2 py-1.5 rounded-2xl shadow-2xl flex items-center gap-1.5 sm:gap-2 max-w-[calc(100%-1.5rem)] overflow-x-auto">
           {/* 1. Camera Mode Toggle: Orbit vs Walkthrough */}
           <div className="flex items-center bg-slate-100 dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-800 shrink-0">
             <button

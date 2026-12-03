@@ -88,6 +88,8 @@ interface FloorplanStore extends ProjectState {
   selected3DTarget: Selected3DTarget | null;
   isTransformDragging: boolean;
   setIsTransformDragging: (isDragging: boolean) => void;
+  isDraggingFurniture3D: boolean;
+  setIsDraggingFurniture3D: (isDragging: boolean) => void;
   setView3dSettings: (partial: Partial<View3DSettings>) => void;
   toggleCeiling3D: () => void;
   toggleRoomLabels3D: () => void;
@@ -376,14 +378,18 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
       autoHideBlockingWalls: true,
       highQualityPostProcessing: true,
       darkStudioMode: false,
-      backdropMode: 'sky',
+      backdropMode: 'light_studio',
     },
     openDoors: {},
     activeStyleId: 'warm_minimalism',
     activePaletteId: 'warm_minimal',
     selected3DTarget: null,
     isTransformDragging: false,
-    setIsTransformDragging: (isDragging) => set({ isTransformDragging: isDragging }),
+    setIsTransformDragging: (isDragging) =>
+      set({ isTransformDragging: isDragging, isDraggingFurniture3D: isDragging }),
+    isDraggingFurniture3D: false,
+    setIsDraggingFurniture3D: (isDragging) =>
+      set({ isDraggingFurniture3D: isDragging, isTransformDragging: isDragging }),
 
     setView3dSettings: (partial) =>
       set((s) => ({ view3dSettings: { ...s.view3dSettings, ...partial } })),

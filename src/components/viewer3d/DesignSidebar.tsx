@@ -16,6 +16,8 @@ import {
   COLOR_PALETTES,
   RoomFilterCategory,
   getColorPaletteById,
+  getStyleRoomPreview,
+  getPaletteRoomPreview,
 } from '@/data/designThemes';
 import {
   FurnitureCategory,
@@ -76,9 +78,9 @@ export const DesignSidebar: React.FC = () => {
   const [wallSide, setWallSide] = useState<'both' | 'left' | 'right'>('both');
   const [prevTargetType, setPrevTargetType] = useState<string | undefined>(selected3DTarget?.type);
 
-  // Stage 11: 12 Interior Styles & 12 5-Color Palettes Gallery Sub-state
-  const [themeGalleryTab, setThemeGalleryTab] = useState<'styles' | 'palettes'>('styles');
+  // Stage 11/12: 12 Visual Interior Styles & Recommended Color Harmonies Gallery Sub-state
   const [isThemeGalleryOpen, setIsThemeGalleryOpen] = useState(true);
+  const [isPalettesOpen, setIsPalettesOpen] = useState(true);
   const [roomFilter, setRoomFilter] = useState<RoomFilterCategory>('all');
 
   // Eye-Dropper (Pipetka) & Apply to Room state
@@ -283,8 +285,8 @@ export const DesignSidebar: React.FC = () => {
 
   return (
     <div
-      className={`absolute right-0 top-0 bottom-0 z-20 flex transition-transform duration-300 ${
-        isCollapsed ? 'translate-x-[calc(100%-2.5rem)]' : 'translate-x-0'
+      className={`relative h-full z-20 flex shrink-0 transition-[width] duration-300 ${
+        isCollapsed ? 'w-0' : 'w-84'
       }`}
     >
       {/* Hidden GLB File Input */}
@@ -296,19 +298,22 @@ export const DesignSidebar: React.FC = () => {
         onChange={handleCustomGlbUpload}
       />
 
-      {/* Collapse / Expand Toggle Button */}
-      <div className="flex items-center">
-        <button
-          onClick={() => setIsCollapsed(!isCollapsed)}
-          className="h-14 w-8 rounded-l-xl bg-white/95 dark:bg-slate-900/95 border-l border-t border-b border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shadow-xl backdrop-blur-md transition hover:bg-slate-100 dark:hover:bg-slate-800"
-          title={isCollapsed ? 'Expand' : 'Collapse'}
-        >
-          {isCollapsed ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-        </button>
-      </div>
+      {/* Collapse / Expand Toggle Button (Anchored to left edge of sidebar) */}
+      <button
+        type="button"
+        onClick={() => setIsCollapsed(!isCollapsed)}
+        className="absolute -left-8 top-1/2 -translate-y-1/2 h-14 w-8 rounded-l-xl bg-white/95 dark:bg-slate-900/95 border-l border-t border-b border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shadow-xl backdrop-blur-md transition hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer z-30"
+        title={isCollapsed ? 'Expand' : 'Collapse'}
+      >
+        {isCollapsed ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+      </button>
 
       {/* Main Studio Sidebar Panel */}
-      <aside className="w-84 h-full bg-white/95 dark:bg-slate-900/95 border-l border-slate-200 dark:border-slate-800 backdrop-blur-xl flex flex-col text-slate-800 dark:text-slate-200 select-none shadow-2xl transition-colors duration-200">
+      <aside
+        className={`w-84 h-full bg-white/95 dark:bg-slate-900/95 border-l border-slate-200 dark:border-slate-800 backdrop-blur-xl flex flex-col text-slate-800 dark:text-slate-200 select-none shadow-2xl transition-opacity duration-200 overflow-hidden ${
+          isCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
         {/* Top Switcher Tabs: Materials vs Furniture */}
         <div className="h-13 border-b border-slate-200 dark:border-slate-800 px-3 flex items-center gap-1.5 bg-slate-100/70 dark:bg-slate-950/70 shrink-0">
           <button
@@ -346,17 +351,20 @@ export const DesignSidebar: React.FC = () => {
         {/* ============================================================ */}
         {activeTab === 'materials' && (
           <div className="flex-1 flex flex-col overflow-hidden animate-in fade-in duration-150">
-            {/* Stage 11: 12 Interior Styles & 12 Visual 5-Color Palettes */}
-            <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-b from-indigo-500/10 via-amber-500/5 to-transparent shrink-0 space-y-2">
-              <div className="flex items-center justify-between gap-2">
+            {/* Stage 12: Visual Interior Styles + Recommended Color Harmonies (Room Preview Cards) */}
+            <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-b from-indigo-500/8 via-amber-500/5 to-transparent shrink-0 space-y-2.5 max-h-[46vh] overflow-y-auto">
+              {/* Section A: Visual Interior Styles */}
+              <div className="space-y-2">
                 <button
                   type="button"
                   onClick={() => setIsThemeGalleryOpen((prev) => !prev)}
-                  className="flex items-center gap-1.5 text-left cursor-pointer group"
+                  className="w-full flex items-center justify-between gap-2 text-left cursor-pointer group"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition">
-                    {getTranslation(language, 'designPresetsTitle')}
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    <span className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition">
+                      {getTranslation(language, 'designPresetsTitle')}
+                    </span>
                   </span>
                   {isThemeGalleryOpen ? (
                     <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
@@ -365,180 +373,197 @@ export const DesignSidebar: React.FC = () => {
                   )}
                 </button>
 
-                {/* Styles (12) vs Color Palettes (12) Switcher */}
-                <div className="flex items-center bg-slate-100 dark:bg-slate-900 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800 text-[10px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setThemeGalleryTab('styles');
-                      setIsThemeGalleryOpen(true);
-                    }}
-                    className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
-                      themeGalleryTab === 'styles'
-                        ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-300 shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {getTranslation(language, 'stylesTabLabel')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setThemeGalleryTab('palettes');
-                      setIsThemeGalleryOpen(true);
-                    }}
-                    className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
-                      themeGalleryTab === 'palettes'
-                        ? 'bg-white dark:bg-slate-800 text-cyan-600 dark:text-cyan-300 shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {getTranslation(language, 'palettesTabLabel')}
-                  </button>
-                </div>
+                {isThemeGalleryOpen && (
+                  <div className="space-y-2">
+                    {/* Room Category Filter Tabs */}
+                    <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                      {(
+                        [
+                          { id: 'all', label: getTranslation(language, 'filterAll') },
+                          { id: 'living', label: getTranslation(language, 'furnitureLiving') },
+                          { id: 'bedroom', label: getTranslation(language, 'furnitureBedroom') },
+                          { id: 'kitchen', label: getTranslation(language, 'furnitureKitchen') },
+                          { id: 'bathroom', label: getTranslation(language, 'filterBathroom') },
+                        ] as Array<{ id: RoomFilterCategory; label: string }>
+                      ).map((rf) => (
+                        <button
+                          key={rf.id}
+                          type="button"
+                          onClick={() => setRoomFilter(rf.id)}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border whitespace-nowrap transition cursor-pointer ${
+                            roomFilter === rf.id
+                              ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40'
+                              : 'bg-white/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                          }`}
+                        >
+                          {rf.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Visual Room-Preview Style Cards Grid */}
+                    <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-0.5">
+                      {DESIGN_STYLES.filter(
+                        (st) => roomFilter === 'all' || st.roomTags.includes(roomFilter)
+                      ).map((style) => {
+                        const isActive = activeStyleId === style.id;
+                        const styleName = language === 'ru' ? style.nameRu : style.nameUz;
+                        const styleDesc = language === 'ru' ? style.shortDescRu : style.shortDescUz;
+                        const previewSrc = getStyleRoomPreview(style);
+                        return (
+                          <button
+                            key={style.id}
+                            type="button"
+                            onClick={() => {
+                              applyDesignTheme({ styleId: style.id });
+                              setFeedbackMsg(
+                                `✓ ${styleName} ${
+                                  language === 'uz'
+                                    ? 'butun uyga qo‘llandi!'
+                                    : 'применен ко всему дому!'
+                                }`
+                              );
+                              setTimeout(() => setFeedbackMsg(null), 3000);
+                            }}
+                            className={`rounded-xl border text-left transition overflow-hidden flex flex-col group cursor-pointer ${
+                              isActive
+                                ? 'border-amber-500 ring-1 ring-amber-500/50 bg-amber-500/10 shadow-sm'
+                                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 hover:border-amber-500/50'
+                            }`}
+                          >
+                            {/* Crisp Interior Room Preview Thumbnail */}
+                            <div className="relative w-full aspect-[5/3] bg-slate-100 dark:bg-slate-950 overflow-hidden">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={previewSrc}
+                                alt={styleName}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                              <div className="absolute bottom-1 left-1 flex items-center -space-x-1 bg-white/85 dark:bg-slate-900/85 px-1 py-0.5 rounded-full shadow-xs">
+                                {style.swatches.map((hex, i) => (
+                                  <span
+                                    key={i}
+                                    className="w-2.5 h-2.5 rounded-full border border-white dark:border-slate-800"
+                                    style={{ backgroundColor: hex }}
+                                  />
+                                ))}
+                              </div>
+                              {isActive && (
+                                <span className="absolute top-1 right-1 w-4.5 h-4.5 rounded-full bg-amber-500 text-white flex items-center justify-center shadow">
+                                  <Check className="w-2.5 h-2.5" />
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="p-1.5">
+                              <span className="text-[11px] font-bold text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400 block line-clamp-1">
+                                {styleName}
+                              </span>
+                              <span className="text-[9px] text-slate-500 dark:text-slate-400 line-clamp-1">
+                                {styleDesc}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {isThemeGalleryOpen && themeGalleryTab === 'styles' && (
-                <div className="space-y-2">
-                  {/* Room Category Filter Tabs */}
-                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                    {(
-                      [
-                        { id: 'all', label: getTranslation(language, 'filterAll') },
-                        { id: 'living', label: getTranslation(language, 'furnitureLiving') },
-                        { id: 'bedroom', label: getTranslation(language, 'furnitureBedroom') },
-                        { id: 'kitchen', label: getTranslation(language, 'furnitureKitchen') },
-                        { id: 'bathroom', label: getTranslation(language, 'filterBathroom') },
-                      ] as Array<{ id: RoomFilterCategory; label: string }>
-                    ).map((rf) => (
-                      <button
-                        key={rf.id}
-                        type="button"
-                        onClick={() => setRoomFilter(rf.id)}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border whitespace-nowrap transition cursor-pointer ${
-                          roomFilter === rf.id
-                            ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40'
-                            : 'bg-white/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800'
-                        }`}
-                      >
-                        {rf.label}
-                      </button>
-                    ))}
-                  </div>
+              {/* Section B: Recommended Color Harmonies with Tinted Room Previews */}
+              <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800/80 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setIsPalettesOpen((prev) => !prev)}
+                  className="w-full flex items-center justify-between gap-2 text-left cursor-pointer group"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Palette className="w-3.5 h-3.5 text-cyan-500" />
+                    <span className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition">
+                      {getTranslation(language, 'recommendedColorsTitle')}
+                    </span>
+                  </span>
+                  {isPalettesOpen ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
 
-                  {/* 12 Curated Interior Styles Scrollable 2-Column Grid */}
-                  <div className="grid grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-0.5">
-                    {DESIGN_STYLES.filter(
-                      (st) => roomFilter === 'all' || st.roomTags.includes(roomFilter)
-                    ).map((style) => {
-                      const isActive = activeStyleId === style.id;
-                      const styleName = language === 'ru' ? style.nameRu : style.nameUz;
-                      const styleDesc = language === 'ru' ? style.shortDescRu : style.shortDescUz;
+                {isPalettesOpen && (
+                  <div className="grid grid-cols-1 gap-1.5 max-h-44 overflow-y-auto pr-0.5">
+                    {COLOR_PALETTES.map((pal) => {
+                      const isActive = !pal.isSurprise && activePaletteId === pal.id;
+                      const palName = language === 'ru' ? pal.nameRu : pal.nameUz;
+                      const palThumb = getPaletteRoomPreview(pal);
+                      const swatchRoles =
+                        language === 'ru'
+                          ? ['Стена', 'Акцент', 'Пол', 'Потолок', 'Мебель']
+                          : ['Devor', 'Aksent', 'Pol', 'Shift', 'Mebel'];
+
                       return (
                         <button
-                          key={style.id}
+                          key={pal.id}
                           type="button"
                           onClick={() => {
-                            applyDesignTheme({ styleId: style.id });
+                            const applied = applyDesignTheme({ paletteId: pal.id });
+                            const resolvedPal = getColorPaletteById(applied.appliedPaletteId);
+                            const resolvedName =
+                              language === 'ru' ? resolvedPal.nameRu : resolvedPal.nameUz;
                             setFeedbackMsg(
-                              `✓ ${styleName} ${
-                                language === 'uz'
-                                  ? 'butun uyga qo‘llandi!'
-                                  : 'применен ко всему дому!'
+                              `✓ ${resolvedName} ${
+                                language === 'uz' ? 'palitrasi qo‘llandi!' : 'палитра применена!'
                               }`
                             );
                             setTimeout(() => setFeedbackMsg(null), 3000);
                           }}
-                          className={`p-2 rounded-xl border text-left transition flex flex-col justify-between group cursor-pointer ${
+                          className={`p-1.5 rounded-xl border text-left transition flex items-center gap-2 cursor-pointer group ${
                             isActive
-                              ? 'border-amber-500/70 bg-amber-500/12 shadow-xs'
-                              : 'border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 hover:border-amber-500/40'
+                              ? 'border-cyan-500 bg-cyan-500/10 ring-1 ring-cyan-500/40 shadow-xs'
+                              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 hover:border-cyan-500/50'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1 mb-1">
-                            <div className="flex items-center -space-x-1">
-                              {style.swatches.map((hex, i) => (
+                          {/* Tinted Room Interior Preview Thumbnail */}
+                          <div className="relative w-15 h-10 rounded-lg overflow-hidden border border-black/10 dark:border-white/10 shrink-0 bg-slate-100 dark:bg-slate-950">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={palThumb}
+                              alt={palName}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                            {pal.isSurprise && (
+                              <span className="absolute inset-0 bg-slate-950/35 flex items-center justify-center">
+                                <Shuffle className="w-3.5 h-3.5 text-amber-300" />
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Title & 5-Segment Harmonious Color Bar */}
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 truncate">
+                                {palName}
+                              </span>
+                              {isActive && <Check className="w-3 h-3 text-cyan-500 shrink-0" />}
+                            </div>
+                            <div className="h-2.5 w-full rounded-md overflow-hidden flex border border-black/10 dark:border-white/10">
+                              {pal.colors.map((hex, idx) => (
                                 <span
-                                  key={i}
-                                  className="w-3.5 h-3.5 rounded-full border border-white dark:border-slate-800 shadow-xs"
+                                  key={idx}
+                                  className="flex-1 h-full"
                                   style={{ backgroundColor: hex }}
+                                  title={`${swatchRoles[idx] || ''}: ${hex}`}
                                 />
                               ))}
                             </div>
-                            {isActive && <Check className="w-3 h-3 text-amber-500 shrink-0" />}
-                          </div>
-                          <div>
-                            <span className="text-[11px] font-bold text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400 block line-clamp-1">
-                              {styleName}
-                            </span>
-                            <span className="text-[9px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                              {styleDesc}
-                            </span>
                           </div>
                         </button>
                       );
                     })}
                   </div>
-                </div>
-              )}
-
-              {isThemeGalleryOpen && themeGalleryTab === 'palettes' && (
-                /* 12 Visual 5-Color Scheme Palettes */
-                <div className="grid grid-cols-1 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
-                  {COLOR_PALETTES.map((pal) => {
-                    const isActive = !pal.isSurprise && activePaletteId === pal.id;
-                    const palName = language === 'ru' ? pal.nameRu : pal.nameUz;
-                    return (
-                      <button
-                        key={pal.id}
-                        type="button"
-                        onClick={() => {
-                          const applied = applyDesignTheme({ paletteId: pal.id });
-                          const resolvedPal = getColorPaletteById(applied.appliedPaletteId);
-                          const resolvedName =
-                            language === 'ru' ? resolvedPal.nameRu : resolvedPal.nameUz;
-                          setFeedbackMsg(
-                            `✓ ${resolvedName} ${
-                              language === 'uz' ? 'palitrasi qo‘llandi!' : 'палитра применена!'
-                            }`
-                          );
-                          setTimeout(() => setFeedbackMsg(null), 3000);
-                        }}
-                        className={`p-2 rounded-xl border text-left transition flex flex-col gap-1.5 cursor-pointer ${
-                          isActive
-                            ? 'border-cyan-500/70 bg-cyan-500/12 shadow-xs'
-                            : 'border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 hover:border-cyan-500/40'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 truncate">
-                            {pal.isSurprise && <Shuffle className="w-3 h-3 text-amber-500 shrink-0" />}
-                            <span className="truncate">{palName}</span>
-                          </span>
-                          {/* Mini Room Preview Swatch Badge */}
-                          <span
-                            className="w-4 h-4 rounded-md border border-slate-300 dark:border-slate-700 shrink-0"
-                            style={{
-                              background: `linear-gradient(135deg, ${pal.colors[0]} 50%, ${pal.colors[2]} 50%)`,
-                            }}
-                          />
-                        </div>
-                        {/* 5-Segment Visual Color Bar */}
-                        <div className="h-2.5 w-full rounded-md overflow-hidden flex border border-black/10 dark:border-white/10">
-                          {pal.colors.map((hex, idx) => (
-                            <span
-                              key={idx}
-                              className="flex-1 h-full"
-                              style={{ backgroundColor: hex }}
-                              title={hex}
-                            />
-                          ))}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
             {/* Target Inspector Card */}

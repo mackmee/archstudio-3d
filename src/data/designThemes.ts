@@ -1,4 +1,5 @@
 import { LightingPreset } from '@/types/floorplan';
+import { generateRoomPreviewDataUrl } from '@/lib/roomPreviewSvg';
 
 export type RoomFilterCategory = 'all' | 'living' | 'bedroom' | 'kitchen' | 'bathroom';
 
@@ -402,4 +403,52 @@ export function getRandomColorPalette(excludeId?: string): ColorPaletteItem {
   const concrete = COLOR_PALETTES.filter((p) => !p.isSurprise && p.id !== excludeId);
   const pool = concrete.length > 0 ? concrete : COLOR_PALETTES.filter((p) => !p.isSurprise);
   return pool[Math.floor(Math.random() * pool.length)] || COLOR_PALETTES[1];
+}
+
+const stylePreviewCache = new Map<string, string>();
+const palettePreviewCache = new Map<string, string>();
+
+export function getStyleRoomPreview(style: DesignStyleItem): string {
+  const cached = stylePreviewCache.get(style.id);
+  if (cached) return cached;
+
+  const [wall, floor, accent] = style.swatches;
+  const url = generateRoomPreviewDataUrl({
+    wall,
+    accentWall: style.id === 'modern_loft' ? '#9a3412' : wall,
+    floor,
+    ceiling: style.ceilingMaterialId === 'ceil_warm_cream' ? '#faf5ee' : '#ffffff',
+    sofa: style.upholsteryTint,
+    accent,
+    isDarkMood: style.lightingPreset === 'night',
+    isMarbleFloor:
+      style.floorMaterialId === 'floor_carrara_marble' ||
+      style.floorMaterialId === 'floor_warm_travertine',
+    hasBrickAccent: style.wallMaterialId === 'wp_exposed_brick',
+  });
+  stylePreviewCache.set(style.id, url);
+  return url;
+}
+
+export function getPaletteRoomPreview(palette: ColorPaletteItem): string {
+  const cached = palettePreviewCache.get(palette.id);
+  if (cached) return cached;
+
+  // colors: [Wall/Ceiling light, Soft secondary, Accent/Primary, Deep tone, Dark contrast]
+  const [c0, c1, c2, c3, c4] = palette.colors;
+  const isDarkPalette = palette.id === 'modern_charcoal' || palette.id === 'navy';
+  const url = generateRoomPreviewDataUrl({
+    wall: isDarkPalette ? c1 : c0,
+    accentWall: isDarkPalette ? c3 : c1,
+    floor: palette.floorMaterialId === 'floor_carrara_marble' ? '#f1f5f9' : c2,
+    ceiling: '#ffffff',
+    sofa: palette.upholsteryColor || c3,
+    accent: palette.accentColor || c4,
+    isDarkMood: isDarkPalette,
+    isMarbleFloor:
+      palette.floorMaterialId === 'floor_carrara_marble' ||
+      palette.floorMaterialId === 'floor_warm_travertine',
+  });
+  palettePreviewCache.set(palette.id, url);
+  return url;
 }

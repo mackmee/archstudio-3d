@@ -51,7 +51,15 @@ export const HouseVariantCard: React.FC<HouseVariantCardProps> = ({
       {/* Top Banner / Badges */}
       <div className="p-4.5 pb-2">
         <div className="flex items-center justify-between gap-2 mb-2">
-          <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.8 rounded-full bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">
+          <span
+            className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.8 rounded-full border ${
+              variant.shapeType === 'l-shape'
+                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
+                : variant.shapeType === 'c-shape'
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+                : 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30'
+            }`}
+          >
             {variant.badgeText}
           </span>
           <span className="text-xs font-mono font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
@@ -65,6 +73,20 @@ export const HouseVariantCard: React.FC<HouseVariantCardProps> = ({
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2 leading-relaxed">
           {variant.description}
         </p>
+
+        {/* Architectural Highlight Chips (e.g. Quyosh tushishi, Shovqin himoyasi, Tejamkor qurilish) */}
+        {variant.highlightTags && variant.highlightTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+            {variant.highlightTags.map((tag, i) => (
+              <span
+                key={i}
+                className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/70"
+              >
+                ✦ {tag}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Live SVG Vector Floorplan Preview */}

@@ -218,7 +218,7 @@ export const Scene3D: React.FC = () => {
   const lighting = useMemo(() => calculateLighting(currentTime), [currentTime]);
 
   const backdropMode =
-    view3dSettings.backdropMode || (view3dSettings.darkStudioMode ? 'dark_studio' : 'sky');
+    view3dSettings.backdropMode || (view3dSettings.darkStudioMode ? 'dark_studio' : 'light_studio');
   const darkStudioMode = backdropMode === 'dark_studio';
   const lightStudioMode = backdropMode === 'light_studio';
   const highQualityPostProcessing = Boolean(view3dSettings.highQualityPostProcessing);
@@ -232,9 +232,9 @@ export const Scene3D: React.FC = () => {
   const isWarmGlowActive = effectiveInteriorLightIntensity > 0.15;
 
   const containerBgColor = darkStudioMode
-    ? '#121418'
+    ? '#14171d'
     : lightStudioMode
-    ? '#f1f3f5'
+    ? '#eef2f6'
     : lighting.bgColor;
 
   const focusedRoomName = useMemo(() => {
@@ -250,66 +250,68 @@ export const Scene3D: React.FC = () => {
   }, [darkStudioMode, lightStudioMode, currentTime]);
 
   return (
-    <div
-      className="relative w-full h-full overflow-hidden select-none transition-colors duration-500"
-      style={{ backgroundColor: containerBgColor }}
-    >
-      {/* 3D WebGL Canvas with preserveDrawingBuffer, ACESFilmic ToneMapping & Soft Shadows */}
-      <Canvas
-        shadows
-        camera={{ position: [10, 9, 10], fov: 55, near: 0.1, far: 200 }}
-        gl={{
-          preserveDrawingBuffer: true,
-          antialias: true,
-          powerPreference: 'high-performance',
-          toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.08,
-        }}
-        onPointerMissed={() => setSelected3DTarget(null)}
-        className="block w-full h-full outline-none"
+    <div className="flex w-full h-full overflow-hidden select-none">
+      {/* Main 3D Viewport Flex Container (Strictly isolates 3D HUD & Sliders from Right DesignSidebar) */}
+      <div
+        className="flex-1 relative min-w-0 h-full overflow-hidden transition-colors duration-500"
+        style={{ backgroundColor: containerBgColor }}
       >
-        <CanvasSnapshotBridge glCanvasRef={glCanvasRef} />
+        {/* 3D WebGL Canvas with preserveDrawingBuffer, ACESFilmic ToneMapping & Soft Shadows */}
+        <Canvas
+          shadows
+          camera={{ position: [10, 9, 10], fov: 55, near: 0.1, far: 200 }}
+          gl={{
+            preserveDrawingBuffer: true,
+            antialias: true,
+            powerPreference: 'high-performance',
+            toneMapping: THREE.ACESFilmicToneMapping,
+            toneMappingExposure: 1.08,
+          }}
+          onPointerMissed={() => setSelected3DTarget(null)}
+          className="block w-full h-full outline-none"
+        >
+          <CanvasSnapshotBridge glCanvasRef={glCanvasRef} />
 
-        {/* Backdrop: Dark Obsidian Studio | Light Gallery Studio | Dynamic Physical Sky */}
-        {darkStudioMode ? (
-          <>
-            <color attach="background" args={['#121418']} />
-            <fog attach="fog" args={['#121418', 32, 85]} />
-          </>
-        ) : lightStudioMode ? (
-          <>
-            <color attach="background" args={['#f1f3f5']} />
-            <fog attach="fog" args={['#f1f3f5', 36, 95]} />
-          </>
-        ) : (
-          <Sky
-            sunPosition={lighting.skySunPosition}
-            turbidity={lighting.skyTurbidity}
-            rayleigh={lighting.skyRayleigh}
-            mieCoefficient={lighting.skyMieCoefficient}
-            mieDirectionalG={lighting.skyMieDirectionalG}
+          {/* Backdrop: Dark Obsidian Studio | Bright Gallery Studio (#eef2f6) | Dynamic Physical Sky */}
+          {darkStudioMode ? (
+            <>
+              <color attach="background" args={['#14171d']} />
+              <fog attach="fog" args={['#14171d', 32, 85]} />
+            </>
+          ) : lightStudioMode ? (
+            <>
+              <color attach="background" args={['#eef2f6']} />
+              <fog attach="fog" args={['#eef2f6', 38, 100]} />
+            </>
+          ) : (
+            <Sky
+              sunPosition={lighting.skySunPosition}
+              turbidity={lighting.skyTurbidity}
+              rayleigh={lighting.skyRayleigh}
+              mieCoefficient={lighting.skyMieCoefficient}
+              mieDirectionalG={lighting.skyMieDirectionalG}
+            />
+          )}
+
+          {/* Dynamic Studio Ambient & Hemisphere Fill Lighting */}
+          <ambientLight
+            color={darkStudioMode ? '#f5efe6' : lightStudioMode ? '#fffdf9' : lighting.ambientColor}
+            intensity={darkStudioMode ? 0.34 : lightStudioMode ? 0.72 : lighting.ambientIntensity}
           />
-        )}
+          <hemisphereLight
+            args={[
+              darkStudioMode ? '#fdebd0' : lightStudioMode ? '#ffffff' : lighting.hemiSky,
+              darkStudioMode ? '#14171f' : lightStudioMode ? '#dbe4ee' : lighting.hemiGround,
+              darkStudioMode ? 0.42 : lightStudioMode ? 0.62 : lighting.hemiIntensity,
+            ]}
+            position={[0, 50, 0]}
+          />
 
-        {/* Dynamic Studio Ambient & Hemisphere Fill Lighting */}
-        <ambientLight
-          color={darkStudioMode ? '#f5efe6' : lightStudioMode ? '#ffffff' : lighting.ambientColor}
-          intensity={darkStudioMode ? 0.34 : lightStudioMode ? 0.65 : lighting.ambientIntensity}
-        />
-        <hemisphereLight
-          args={[
-            darkStudioMode ? '#fdebd0' : lightStudioMode ? '#ffffff' : lighting.hemiSky,
-            darkStudioMode ? '#14171f' : lightStudioMode ? '#cbd5e1' : lighting.hemiGround,
-            darkStudioMode ? 0.42 : lightStudioMode ? 0.55 : lighting.hemiIntensity,
-          ]}
-          position={[0, 50, 0]}
-        />
-
-        {/* Moving Sun / Studio Key Directional Light with Soft PCF Shadows */}
-        <directionalLight
-          position={darkStudioMode || lightStudioMode ? [14, 22, 12] : lighting.sunPos}
-          color={darkStudioMode ? '#fff3e0' : lightStudioMode ? '#fffdf8' : lighting.sunColor}
-          intensity={darkStudioMode ? 1.15 : lightStudioMode ? 1.4 : lighting.sunIntensity}
+          {/* Moving Sun / Studio Key Directional Light with Soft PCF Shadows */}
+          <directionalLight
+            position={darkStudioMode || lightStudioMode ? [14, 22, 12] : lighting.sunPos}
+            color={darkStudioMode ? '#fff3e0' : lightStudioMode ? '#fffaf0' : lighting.sunColor}
+            intensity={darkStudioMode ? 1.15 : lightStudioMode ? 1.45 : lighting.sunIntensity}
           castShadow
           shadow-mapSize-width={2048}
           shadow-mapSize-height={2048}
@@ -402,28 +404,13 @@ export const Scene3D: React.FC = () => {
       {/* Floating Interactive Sunrise-to-Night Time Slider at Top-Center */}
       <SunTimeSlider />
 
-      {/* Floating HUD Controls at Bottom-Center */}
+      {/* Floating HUD Controls at Bottom-Center of 3D Canvas Container */}
       <Viewer3DHUD
         onResetCamera={handleResetCamera}
         onOpenPhotorealRender={() => void handleOpenPhotorealRender()}
         onQuickSnapshotPng={handleQuickSnapshotPng}
         isCapturingSnapshot={isCapturingSnapshot}
       />
-
-      {/* Unified 3D Design Studio Sidebar (Materials & Furniture Tabs) */}
-      <DesignSidebar />
-
-      {/* 1-Click Photorealistic AI Interior Render + Interactive Before/After Modal */}
-      {isPhotorealModalOpen && capturedSnapshot && (
-        <PhotorealRenderModal
-          key={photorealSessionId}
-          isOpen={isPhotorealModalOpen}
-          onClose={() => setIsPhotorealModalOpen(false)}
-          beforeImage={capturedSnapshot}
-          roomName={focusedRoomName}
-          initialLightingMood={initialRenderMood}
-        />
-      )}
 
       {/* Empty State Overlay if no walls exist */}
       {walls.length === 0 && (
@@ -456,6 +443,22 @@ export const Scene3D: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+      </div>
+
+      {/* Unified 3D Design Studio Sidebar (Flex Sibling — Zero HUD Overlap) */}
+      <DesignSidebar />
+
+      {/* 1-Click Photorealistic AI Interior Render + Interactive Before/After Modal */}
+      {isPhotorealModalOpen && capturedSnapshot && (
+        <PhotorealRenderModal
+          key={photorealSessionId}
+          isOpen={isPhotorealModalOpen}
+          onClose={() => setIsPhotorealModalOpen(false)}
+          beforeImage={capturedSnapshot}
+          roomName={focusedRoomName}
+          initialLightingMood={initialRenderMood}
+        />
       )}
     </div>
   );

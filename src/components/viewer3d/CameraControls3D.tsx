@@ -29,8 +29,17 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
   teleportTargetRef,
 }) => {
   const { gl } = useThree();
-  const { isTransformDragging, view3dSettings, setCameraMode3D } = useFloorplanStore();
+  const { isTransformDragging, isDraggingFurniture3D, view3dSettings, setCameraMode3D } =
+    useFloorplanStore();
   const orbitRef = useRef<OrbitControlsImpl | null>(null);
+  const orbitLocked = isTransformDragging || isDraggingFurniture3D;
+
+  // Immediately lock/unlock OrbitControls imperatively on the same tick when furniture drag starts
+  useEffect(() => {
+    if (orbitRef.current) {
+      orbitRef.current.enabled = !orbitLocked;
+    }
+  }, [orbitLocked]);
 
   // Walkthrough internal state
   const keysPressed = useRef<{ [key: string]: boolean }>({});
@@ -285,7 +294,7 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
     return (
       <DreiOrbitControls
         ref={orbitRef}
-        enabled={!isTransformDragging}
+        enabled={!orbitLocked}
         enableDamping
         dampingFactor={0.06}
         maxPolarAngle={Math.PI / 2 - 0.04}

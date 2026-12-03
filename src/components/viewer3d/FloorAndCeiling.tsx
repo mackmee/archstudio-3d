@@ -139,9 +139,9 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
           >
             <boxGeometry args={[bounds.width + 1.2, 0.12, bounds.depth + 1.2]} />
             <meshStandardMaterial
-              color={view3dSettings.backdropMode === 'light_studio' ? '#e2e6ec' : '#1a1d24'}
-              roughness={0.88}
-              metalness={0.06}
+              color={view3dSettings.backdropMode === 'light_studio' ? '#f8fafc' : '#1a1d24'}
+              roughness={0.86}
+              metalness={0.04}
             />
           </mesh>
           {/* Lower Pedestal Base */}
@@ -152,9 +152,9 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
           >
             <boxGeometry args={[bounds.width + 2.0, 0.1, bounds.depth + 2.0]} />
             <meshStandardMaterial
-              color={view3dSettings.backdropMode === 'light_studio' ? '#cfd6df' : '#111318'}
-              roughness={0.92}
-              metalness={0.04}
+              color={view3dSettings.backdropMode === 'light_studio' ? '#e2e8f0' : '#111318'}
+              roughness={0.9}
+              metalness={0.03}
             />
           </mesh>
         </group>
@@ -179,10 +179,10 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
         <meshStandardMaterial
           color={
             view3dSettings.backdropMode === 'light_studio'
-              ? '#edf0f3'
+              ? '#eef2f6'
               : view3dSettings.backdropMode === 'dark_studio' || view3dSettings.darkStudioMode
-              ? '#101216'
-              : '#060911'
+              ? '#12151b'
+              : '#dce4ee'
           }
           roughness={0.95}
           metalness={

@@ -194,15 +194,15 @@ export const StudioMenuDrawer: React.FC<StudioMenuDrawerProps> = ({
 
   return (
     <>
-      {/* Subtle Transparent Click-Outside Backdrop */}
+      {/* Subtle Transparent Click-Outside Backdrop (Scoped to 3D Canvas Container) */}
       <div
-        className="fixed inset-0 z-30"
+        className="absolute inset-0 z-30"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Categorized Glassmorphic Studio Menu Popover */}
-      <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,440px)] max-h-[74vh] flex flex-col rounded-2xl bg-white/95 dark:bg-slate-950/92 backdrop-blur-2xl border border-slate-200 dark:border-white/12 shadow-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-200 select-none">
+      <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 w-[min(calc(100%-1.5rem),440px)] max-h-[74vh] flex flex-col rounded-2xl bg-white/95 dark:bg-slate-950/92 backdrop-blur-2xl border border-slate-200 dark:border-white/12 shadow-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-200 select-none">
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-900/60 shrink-0">
           <div className="flex items-center gap-2.5">

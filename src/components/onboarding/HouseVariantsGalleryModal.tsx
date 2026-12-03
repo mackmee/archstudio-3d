@@ -1,7 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
-import { GeneratedFloorplanVariant } from '@/lib/floorplanGenerator';
+import {
+  GeneratedFloorplanVariant,
+  BuildingShapeFilter,
+} from '@/lib/floorplanGenerator';
 import { HouseVariantCard } from './HouseVariantCard';
 import { usePreferencesStore } from '@/store/usePreferencesStore';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
@@ -11,6 +14,7 @@ interface HouseVariantsGalleryModalProps {
   isOpen: boolean;
   onClose: () => void;
   variants: GeneratedFloorplanVariant[];
+  initialShapeFilter?: BuildingShapeFilter;
   selectedParams: {
     width: number;
     depth: number;
@@ -23,31 +27,43 @@ export const HouseVariantsGalleryModal: React.FC<HouseVariantsGalleryModalProps>
   isOpen,
   onClose,
   variants,
+  initialShapeFilter = 'all',
   selectedParams,
 }) => {
   const { language } = usePreferencesStore();
   const { loadGeneratedVariant } = useFloorplanStore();
 
-  const [activeFilter, setActiveFilter] = useState<string>('all');
+  const [activeFilter, setActiveFilter] = useState<BuildingShapeFilter>(initialShapeFilter);
   const isRu = language === 'ru';
 
   if (!isOpen) return null;
 
-  const filterTabs = [
-    { id: 'all', label: isRu ? `Все варианты (${variants.length})` : `Barcha variantlar (${variants.length})` },
-    { id: 'classic', label: isRu ? 'Классика' : 'Klassik' },
-    { id: 'modern', label: isRu ? 'Open-Space / Зал' : 'Open-Space / Zal' },
-    { id: 'villa', label: isRu ? 'Вилла / Терраса' : 'Villa / Terassa' },
-    { id: 'compact', label: isRu ? 'Компакт' : 'Kompakt' },
+  const lCount = variants.filter((v) => v.shapeType === 'l-shape').length;
+  const cCount = variants.filter((v) => v.shapeType === 'c-shape').length;
+  const rectCount = variants.filter((v) => v.shapeType === 'rectangle').length;
+
+  const filterTabs: Array<{ id: BuildingShapeFilter; label: string }> = [
+    {
+      id: 'all',
+      label: isRu ? `Все варианты (${variants.length})` : `Barchasi (${variants.length})`,
+    },
+    {
+      id: 'l-shape',
+      label: isRu ? `L-образные (${lCount})` : `L-shaklli (${lCount})`,
+    },
+    {
+      id: 'c-shape',
+      label: isRu ? `C / П-образные (${cCount})` : `C-shaklli (${cCount})`,
+    },
+    {
+      id: 'rectangle',
+      label: isRu ? `Прямоугольные (${rectCount})` : `To‘g‘ri to‘rtburchak (${rectCount})`,
+    },
   ];
 
   const filteredVariants = variants.filter((v) => {
     if (activeFilter === 'all') return true;
-    if (activeFilter === 'classic') return v.styleKey === 'classic';
-    if (activeFilter === 'modern') return v.styleKey === 'modern';
-    if (activeFilter === 'villa') return v.styleKey === 'villa' || v.styleKey === 'premium';
-    if (activeFilter === 'compact') return v.styleKey === 'compact' || v.styleKey === 'utility';
-    return true;
+    return v.shapeType === activeFilter;
   });
 
   const handleSelect = (variant: GeneratedFloorplanVariant) => {
@@ -66,7 +82,11 @@ export const HouseVariantsGalleryModal: React.FC<HouseVariantsGalleryModalProps>
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-0.8 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-600 dark:text-cyan-400 text-xs font-bold uppercase tracking-wider">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>{isRu ? '10 Вариантов Планировки' : '10 ta Arxitekturaviy Loyiha'}</span>
+                <span>
+                  {isRu
+                    ? `${variants.length} Вариантов Планировки (L / C / Модерн)`
+                    : `${variants.length} ta Arxitekturaviy Loyiha (L / C / Zamonaviy)`}
+                </span>
               </span>
               <span className="text-xs font-mono font-semibold px-2.5 py-0.8 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                 {selectedParams.width}m × {selectedParams.depth}m ({totalArea} m²)

@@ -27,7 +27,7 @@ export const SunTimeSlider: React.FC = () => {
   const formattedTime = formatTimeOfDay(currentTime);
   const isWalkthrough = view3dSettings.cameraMode === 'walkthrough';
   const activeBackdrop =
-    view3dSettings.backdropMode || (view3dSettings.darkStudioMode ? 'dark_studio' : 'sky');
+    view3dSettings.backdropMode || (view3dSettings.darkStudioMode ? 'dark_studio' : 'light_studio');
 
   const presets = [
     {

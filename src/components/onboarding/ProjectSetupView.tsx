@@ -6,7 +6,12 @@ import { usePreferencesStore } from '@/store/usePreferencesStore';
 import { getTranslation } from '@/lib/i18n';
 import { AIScanPreviewModal, AIScanResultData } from '@/components/editor2d/AIScanPreviewModal';
 import { compressBlueprintImage } from '@/lib/imageCompression';
-import { generateHouseVariants, GeneratedFloorplanVariant } from '@/lib/floorplanGenerator';
+import {
+  generateHouseVariants,
+  GeneratedFloorplanVariant,
+  BuildingShapeFilter,
+  EntranceOrientation,
+} from '@/lib/floorplanGenerator';
 import { getSampleFloorplans, SampleFloorplanPreset } from '@/data/sampleFloorplans';
 import { HouseVariantsGalleryModal } from './HouseVariantsGalleryModal';
 import {
@@ -27,6 +32,9 @@ import {
   Bath,
   Utensils,
   Check,
+  Users,
+  Compass,
+  LayoutGrid,
 } from 'lucide-react';
 
 export const ProjectSetupView: React.FC = () => {
@@ -68,25 +76,81 @@ export const ProjectSetupView: React.FC = () => {
   // Tab mode in left column: 'blueprint' (AI scan/upload) vs 'generator' (10 variants from scratch)
   const [activeTab, setActiveTab] = useState<'blueprint' | 'generator'>('blueprint');
 
-  // Parametric House Generator state
+  // Parametric House Generator state (Pre-filled smart defaults — zero friction)
   const [genWidth, setGenWidth] = useState(14);
   const [genDepth, setGenDepth] = useState(11);
   const [genBedrooms, setGenBedrooms] = useState(3);
   const [genBathrooms, setGenBathrooms] = useState(2);
   const [genKitchenType, setGenKitchenType] = useState<'separate' | 'studio'>('separate');
+  const [genShapeFilter, setGenShapeFilter] = useState<BuildingShapeFilter>('all');
+  const [genEntranceSide, setGenEntranceSide] = useState<EntranceOrientation>('front');
+  const [activeFamilyPreset, setActiveFamilyPreset] = useState<'young' | 'medium' | 'large' | null>(
+    'medium'
+  );
 
-  // Optional spaces toggle chips
+  // Homeowner zone toggle chips
+  const [genIncludeMasterSuite, setGenIncludeMasterSuite] = useState(true);
+  const [genIncludeKidsRoom, setGenIncludeKidsRoom] = useState(true);
   const [genIncludeLiving, setGenIncludeLiving] = useState(true);
   const [genIncludeHallway, setGenIncludeHallway] = useState(true);
-  const [genIncludeTerrace, setGenIncludeTerrace] = useState(false);
+  const [genIncludeTerrace, setGenIncludeTerrace] = useState(true);
   const [genIncludeGarage, setGenIncludeGarage] = useState(false);
   const [genIncludeSummerKitchen, setGenIncludeSummerKitchen] = useState(false);
+  const [genIncludeBoilerRoom, setGenIncludeBoilerRoom] = useState(true);
   const [genIncludeStorage, setGenIncludeStorage] = useState(false);
   const [genIncludeOffice, setGenIncludeOffice] = useState(false);
 
   // Variants modal state
   const [generatedVariants, setGeneratedVariants] = useState<GeneratedFloorplanVariant[]>([]);
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
+  const [gallerySessionId, setGallerySessionId] = useState(0);
+
+  const applyFamilyPreset = (preset: 'young' | 'medium' | 'large') => {
+    setActiveFamilyPreset(preset);
+    if (preset === 'young') {
+      setGenWidth(11);
+      setGenDepth(9);
+      setGenBedrooms(2);
+      setGenBathrooms(1);
+      setGenKitchenType('studio');
+      setGenIncludeMasterSuite(true);
+      setGenIncludeKidsRoom(true);
+      setGenIncludeLiving(true);
+      setGenIncludeTerrace(true);
+      setGenIncludeSummerKitchen(false);
+      setGenIncludeGarage(false);
+      setGenIncludeBoilerRoom(true);
+      setGenIncludeStorage(false);
+    } else if (preset === 'medium') {
+      setGenWidth(14);
+      setGenDepth(11);
+      setGenBedrooms(3);
+      setGenBathrooms(2);
+      setGenKitchenType('separate');
+      setGenIncludeMasterSuite(true);
+      setGenIncludeKidsRoom(true);
+      setGenIncludeLiving(true);
+      setGenIncludeTerrace(true);
+      setGenIncludeSummerKitchen(false);
+      setGenIncludeGarage(false);
+      setGenIncludeBoilerRoom(true);
+      setGenIncludeStorage(true);
+    } else {
+      setGenWidth(18);
+      setGenDepth(13);
+      setGenBedrooms(4);
+      setGenBathrooms(3);
+      setGenKitchenType('separate');
+      setGenIncludeMasterSuite(true);
+      setGenIncludeKidsRoom(true);
+      setGenIncludeLiving(true);
+      setGenIncludeTerrace(true);
+      setGenIncludeSummerKitchen(true);
+      setGenIncludeGarage(true);
+      setGenIncludeBoilerRoom(true);
+      setGenIncludeStorage(true);
+    }
+  };
 
   // AI Scanner state
   const [isScanning, setIsScanning] = useState(false);
@@ -120,9 +184,15 @@ export const ProjectSetupView: React.FC = () => {
       includeSummerKitchen: genIncludeSummerKitchen,
       includeStorage: genIncludeStorage,
       includeOffice: genIncludeOffice,
+      buildingShape: genShapeFilter,
+      entranceSide: genEntranceSide,
+      includeMasterSuite: genIncludeMasterSuite,
+      includeKidsRoom: genIncludeKidsRoom,
+      includeBoilerRoom: genIncludeBoilerRoom,
       language,
     });
     setGeneratedVariants(variants);
+    setGallerySessionId((prev) => prev + 1);
     setIsGalleryOpen(true);
   };
 
@@ -463,8 +533,8 @@ export const ProjectSetupView: React.FC = () => {
                   )}
                 </>
               ) : (
-                /* TAB 2: PARAMETRIC HOUSE GENERATOR ("NOLDAN 10 TA LOYIHA") */
-                <div className="space-y-5">
+                /* TAB 2: PARAMETRIC HOUSE GENERATOR ("NOLDAN 12 TA LOYIHA — L / C / ZAMONAVIY") */
+                <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
                       <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
@@ -482,6 +552,117 @@ export const ProjectSetupView: React.FC = () => {
                     <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">
                       {currentGenArea} m²
                     </span>
+                  </div>
+
+                  {/* 1-Click Family Size Presets (Zero Friction Smart Defaults) */}
+                  <div className="space-y-1.5">
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                      <Users className="w-3.5 h-3.5 text-amber-500" />
+                      <span>{getTranslation(language, 'familyPresetsLabel')}</span>
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          {
+                            id: 'young',
+                            title: getTranslation(language, 'familyPresetYoung'),
+                            sub: '11×9m · 2 xona',
+                          },
+                          {
+                            id: 'medium',
+                            title: getTranslation(language, 'familyPresetMedium'),
+                            sub: '14×11m · 3 xona',
+                          },
+                          {
+                            id: 'large',
+                            title: getTranslation(language, 'familyPresetLarge'),
+                            sub: '18×13m · 4+ xona',
+                          },
+                        ] as const
+                      ).map((fp) => (
+                        <button
+                          key={fp.id}
+                          type="button"
+                          onClick={() => applyFamilyPreset(fp.id)}
+                          className={`p-2 rounded-xl border text-left transition cursor-pointer ${
+                            activeFamilyPreset === fp.id
+                              ? 'bg-amber-500/15 border-amber-500/60 text-amber-900 dark:text-amber-200 shadow-xs'
+                              : 'bg-white/70 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-amber-500/40'
+                          }`}
+                        >
+                          <span className="block text-[11px] font-bold leading-tight">
+                            {fp.title}
+                          </span>
+                          <span className="block text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                            {fp.sub}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Building Shape Filter + Entrance Orientation */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* Building Shape Filter */}
+                    <div className="p-3 rounded-xl bg-white/60 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        <LayoutGrid className="w-3.5 h-3.5 text-amber-500" />
+                        <span>{getTranslation(language, 'buildingShapeLabel')}</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(
+                          [
+                            { id: 'all', label: getTranslation(language, 'shapeAll12') },
+                            { id: 'rectangle', label: getTranslation(language, 'shapeRectangle') },
+                            { id: 'l-shape', label: getTranslation(language, 'shapeL') },
+                            { id: 'c-shape', label: getTranslation(language, 'shapeC') },
+                          ] as Array<{ id: BuildingShapeFilter; label: string }>
+                        ).map((sh) => (
+                          <button
+                            key={sh.id}
+                            type="button"
+                            onClick={() => setGenShapeFilter(sh.id)}
+                            className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border transition cursor-pointer truncate ${
+                              genShapeFilter === sh.id
+                                ? 'bg-cyan-600 text-white border-cyan-500 shadow-xs'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-cyan-500/40'
+                            }`}
+                          >
+                            {sh.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Entrance Orientation */}
+                    <div className="p-3 rounded-xl bg-white/60 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        <Compass className="w-3.5 h-3.5 text-cyan-500" />
+                        <span>{getTranslation(language, 'entranceOrientationLabel')}</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(
+                          [
+                            { id: 'front', label: getTranslation(language, 'entranceFront') },
+                            { id: 'left', label: getTranslation(language, 'entranceLeft') },
+                            { id: 'right', label: getTranslation(language, 'entranceRight') },
+                          ] as Array<{ id: EntranceOrientation; label: string }>
+                        ).map((ent) => (
+                          <button
+                            key={ent.id}
+                            type="button"
+                            onClick={() => setGenEntranceSide(ent.id)}
+                            className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                              genEntranceSide === ent.id
+                                ? 'bg-indigo-600 text-white border-indigo-500 shadow-xs'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-500/40'
+                            }`}
+                          >
+                            {ent.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Footprint Sliders (Width & Depth) */}
@@ -612,32 +793,85 @@ export const ProjectSetupView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Optional Spaces Toggle Chips */}
+                  {/* Homeowner Priority Zones Toggle Chips */}
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
                       {getTranslation(language, 'optionalSpacesLabel')}
                     </label>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-1.5">
                       {[
-                        { id: 'liv', label: getTranslation(language, 'optLiving'), state: genIncludeLiving, setter: setGenIncludeLiving },
-                        { id: 'hal', label: getTranslation(language, 'optHallway'), state: genIncludeHallway, setter: setGenIncludeHallway },
-                        { id: 'ter', label: getTranslation(language, 'optTerrace'), state: genIncludeTerrace, setter: setGenIncludeTerrace },
-                        { id: 'gar', label: getTranslation(language, 'optGarage'), state: genIncludeGarage, setter: setGenIncludeGarage },
-                        { id: 'sum', label: getTranslation(language, 'optSummerKitchen'), state: genIncludeSummerKitchen, setter: setGenIncludeSummerKitchen },
-                        { id: 'sto', label: getTranslation(language, 'optStorage'), state: genIncludeStorage, setter: setGenIncludeStorage },
-                        { id: 'off', label: getTranslation(language, 'optOffice'), state: genIncludeOffice, setter: setGenIncludeOffice },
+                        {
+                          id: 'mas',
+                          label: getTranslation(language, 'optMasterSuite'),
+                          state: genIncludeMasterSuite,
+                          setter: setGenIncludeMasterSuite,
+                        },
+                        {
+                          id: 'kid',
+                          label: getTranslation(language, 'optKidsRoom'),
+                          state: genIncludeKidsRoom,
+                          setter: setGenIncludeKidsRoom,
+                        },
+                        {
+                          id: 'liv',
+                          label: getTranslation(language, 'optLiving'),
+                          state: genIncludeLiving,
+                          setter: setGenIncludeLiving,
+                        },
+                        {
+                          id: 'sum',
+                          label: getTranslation(language, 'optSummerKitchen'),
+                          state: genIncludeSummerKitchen,
+                          setter: setGenIncludeSummerKitchen,
+                        },
+                        {
+                          id: 'ter',
+                          label: getTranslation(language, 'optTerrace'),
+                          state: genIncludeTerrace,
+                          setter: setGenIncludeTerrace,
+                        },
+                        {
+                          id: 'gar',
+                          label: getTranslation(language, 'optGarage'),
+                          state: genIncludeGarage,
+                          setter: setGenIncludeGarage,
+                        },
+                        {
+                          id: 'boi',
+                          label: getTranslation(language, 'optBoilerRoom'),
+                          state: genIncludeBoilerRoom,
+                          setter: setGenIncludeBoilerRoom,
+                        },
+                        {
+                          id: 'sto',
+                          label: getTranslation(language, 'optStorage'),
+                          state: genIncludeStorage,
+                          setter: setGenIncludeStorage,
+                        },
+                        {
+                          id: 'hal',
+                          label: getTranslation(language, 'optHallway'),
+                          state: genIncludeHallway,
+                          setter: setGenIncludeHallway,
+                        },
+                        {
+                          id: 'off',
+                          label: getTranslation(language, 'optOffice'),
+                          state: genIncludeOffice,
+                          setter: setGenIncludeOffice,
+                        },
                       ].map((item) => (
                         <button
                           key={item.id}
                           type="button"
                           onClick={() => item.setter(!item.state)}
-                          className={`text-xs font-semibold px-3 py-1.5 rounded-xl transition border flex items-center gap-1.5 cursor-pointer ${
+                          className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-xl transition border flex items-center gap-1.5 cursor-pointer ${
                             item.state
                               ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border-cyan-500/50 shadow-xs'
                               : 'bg-white dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                           }`}
                         >
-                          {item.state && <Check className="w-3 h-3 text-cyan-500" />}
+                          {item.state && <Check className="w-3 h-3 text-cyan-500 shrink-0" />}
                           <span>{item.label}</span>
                         </button>
                       ))}
@@ -916,11 +1150,13 @@ export const ProjectSetupView: React.FC = () => {
         blueprintUrl={backgroundImage?.url}
       />
 
-      {/* 10-Variant Architectural House Generator Gallery Modal */}
+      {/* 12-Variant Multi-Shape Architectural House Generator Gallery Modal */}
       <HouseVariantsGalleryModal
+        key={gallerySessionId}
         isOpen={isGalleryOpen}
         onClose={() => setIsGalleryOpen(false)}
         variants={generatedVariants}
+        initialShapeFilter={genShapeFilter}
         selectedParams={{
           width: genWidth,
           depth: genDepth,

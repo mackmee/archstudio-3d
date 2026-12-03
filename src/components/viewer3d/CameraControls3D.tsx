@@ -7,6 +7,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import { Wall, Room } from '@/types/floorplan';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
+import type { WalkthroughPose } from './WalkthroughMiniMap';
 
 interface CameraControls3DProps {
   mode: 'orbit' | 'walkthrough';
@@ -14,6 +15,8 @@ interface CameraControls3DProps {
   rooms: Room[];
   ceilingHeight: number;
   resetSignal?: number;
+  walkthroughPoseRef?: React.MutableRefObject<WalkthroughPose>;
+  teleportTargetRef?: React.MutableRefObject<{ x: number; z: number } | null>;
 }
 
 export const CameraControls3D: React.FC<CameraControls3DProps> = ({
@@ -22,6 +25,8 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
   rooms,
   ceilingHeight = 2.8,
   resetSignal = 0,
+  walkthroughPoseRef,
+  teleportTargetRef,
 }) => {
   const { gl } = useThree();
   const { isTransformDragging, view3dSettings, setCameraMode3D } = useFloorplanStore();
@@ -219,6 +224,20 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
 
     if (mode !== 'walkthrough') return;
 
+    // Smooth click-to-teleport glide from 2D Mini-Map Radar
+    if (teleportTargetRef?.current) {
+      const dest = new THREE.Vector3(
+        teleportTargetRef.current.x,
+        1.65,
+        teleportTargetRef.current.z
+      );
+      activeCamera.position.lerp(dest, 0.14);
+      if (activeCamera.position.distanceTo(dest) < 0.08) {
+        activeCamera.position.copy(dest);
+        teleportTargetRef.current = null;
+      }
+    }
+
     // Apply rotation
     activeCamera.quaternion.setFromEuler(euler.current);
 
@@ -243,12 +262,23 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
     if (keys['KeyA'] || keys['ArrowLeft'] || keys['a']) moveVector.sub(right);
 
     if (moveVector.lengthSq() > 0.001) {
+      // Cancel radar teleport if user starts walking manually
+      if (teleportTargetRef?.current) {
+        teleportTargetRef.current = null;
+      }
       moveVector.normalize().multiplyScalar(speed);
       activeCamera.position.add(moveVector);
     }
 
     // Lock camera height to human eye-level (1.65m)
     activeCamera.position.y = 1.65;
+
+    // Publish live position & yaw to 2D Mini-Map Radar ref (zero React re-renders)
+    if (walkthroughPoseRef) {
+      walkthroughPoseRef.current.x = activeCamera.position.x;
+      walkthroughPoseRef.current.z = activeCamera.position.z;
+      walkthroughPoseRef.current.yaw = euler.current.y;
+    }
   });
 
   if (mode === 'orbit') {

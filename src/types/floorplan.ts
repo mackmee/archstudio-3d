@@ -93,6 +93,7 @@ export interface ReadinessChecklist {
 export type LightingPreset = 'day' | 'sunset' | 'night';
 export type MarketPresetType = 'standard' | 'premium';
 export type InteriorPresetKey = 'warm_minimalism' | 'dubai_luxury' | 'scandi_bright' | 'modern_loft';
+export type BackdropMode = 'sky' | 'light_studio' | 'dark_studio';
 
 export interface View3DSettings {
   showCeiling: boolean;
@@ -106,7 +107,8 @@ export interface View3DSettings {
   cameraFov: number; // Continuous camera FOV in degrees (45° - 85°)
   autoHideBlockingWalls: boolean; // Auto-fade walls between camera and target
   highQualityPostProcessing: boolean; // N8AO + Selective Bloom
-  darkStudioMode: boolean; // Obsidian architectural dollhouse studio backdrop
+  darkStudioMode: boolean; // Kept in sync with backdropMode === 'dark_studio'
+  backdropMode: BackdropMode; // Osmon | Yorug‘ Studiya | Qorong‘u Studiya
 }
 
 export interface Selected3DTarget {

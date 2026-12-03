@@ -1015,8 +1015,13 @@ export function generateHouseVariants(params: HouseGeneratorParams): GeneratedFl
       // 2. Perform automated T-Junction wall splitting for independent 3D room-by-room painting
       const splitResult = splitWallsAtIntersections(draft.walls, draft.openings, 0.18);
 
-      // 3. Auto-furnish rooms with realistic starter 3D furniture
-      const furnishResult = autoFurnishFloorplan(draft.rooms, splitResult.walls, []);
+      // 3. Auto-furnish rooms with realistic starter 3D furniture, curtains & plants
+      const furnishResult = autoFurnishFloorplan(
+        draft.rooms,
+        splitResult.walls,
+        [],
+        splitResult.openings
+      );
 
       // 4. Calculate rough budget
       const budget = calculateBudgetRange(totalAreaSqm);

@@ -17,6 +17,7 @@ import {
   ReadinessChecklist,
   MarketPresetType,
   InteriorPresetKey,
+  BackdropMode,
 } from '@/types/floorplan';
 import { distance } from '@/lib/geometry';
 import { splitWallsAtIntersections, getRoomBoundingWalls } from '@/lib/wallGeometry';
@@ -96,6 +97,10 @@ interface FloorplanStore extends ProjectState {
   toggleAutoHideBlockingWalls: () => void;
   toggleHighQualityPostProcessing: () => void;
   toggleDarkStudioMode: () => void;
+  setBackdropMode: (mode: BackdropMode) => void;
+  openDoors: Record<string, boolean>;
+  toggleDoorOpen: (openingId: string) => void;
+  setDoorOpen: (openingId: string, isOpen: boolean) => void;
   setSelected3DTarget: (target: Selected3DTarget | null) => void;
   applyMaterialToRoom: (roomId: string, materialId: string) => number;
 
@@ -360,7 +365,9 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
       autoHideBlockingWalls: true,
       highQualityPostProcessing: true,
       darkStudioMode: false,
+      backdropMode: 'sky',
     },
+    openDoors: {},
     selected3DTarget: null,
     isTransformDragging: false,
     setIsTransformDragging: (isDragging) => set({ isTransformDragging: isDragging }),
@@ -514,12 +521,41 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
         },
       })),
     toggleDarkStudioMode: () =>
+      set((s) => {
+        const nextDark = !s.view3dSettings.darkStudioMode;
+        return {
+          view3dSettings: {
+            ...s.view3dSettings,
+            darkStudioMode: nextDark,
+            backdropMode: nextDark ? 'dark_studio' : 'sky',
+          },
+        };
+      }),
+    setBackdropMode: (mode) =>
       set((s) => ({
         view3dSettings: {
           ...s.view3dSettings,
-          darkStudioMode: !s.view3dSettings.darkStudioMode,
+          backdropMode: mode,
+          darkStudioMode: mode === 'dark_studio',
         },
       })),
+    toggleDoorOpen: (openingId) =>
+      set((s) => ({
+        openDoors: {
+          ...s.openDoors,
+          [openingId]: !s.openDoors[openingId],
+        },
+      })),
+    setDoorOpen: (openingId, isOpen) =>
+      set((s) => {
+        if (Boolean(s.openDoors[openingId]) === isOpen) return s;
+        return {
+          openDoors: {
+            ...s.openDoors,
+            [openingId]: isOpen,
+          },
+        };
+      }),
     setSelected3DTarget: (target) => set({ selected3DTarget: target }),
 
     applyMaterialToRoom: (roomId, materialId) => {
@@ -585,7 +621,11 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
       const duplicated: PlacedFurniture = {
         ...item,
         id: newId,
-        position: [item.position[0] + 0.5, item.position[1], item.position[2] + 0.5],
+        position: [
+          Number((item.position[0] + 0.6).toFixed(3)),
+          item.position[1],
+          Number((item.position[2] + 0.6).toFixed(3)),
+        ],
       };
       set((state) => ({
         furniture: [...state.furniture, duplicated],

@@ -91,6 +91,7 @@ export const CornerPillars3D: React.FC<CornerPillars3DProps> = ({ walls, ceiling
           ceilingHeight={ceilingHeight}
           cutawayMode={cutawayMode}
           autoHideEnabled={autoHideEnabled}
+          showTopCap={view3dSettings.cameraMode === 'orbit' && !view3dSettings.showCeiling}
           focusedRoomId={focusedRoomId}
           rooms={rooms}
         />
@@ -104,6 +105,7 @@ interface SingleCornerPillarProps {
   ceilingHeight: number;
   cutawayMode: boolean;
   autoHideEnabled: boolean;
+  showTopCap: boolean;
   focusedRoomId: string | null;
   rooms: { id: string; x: number; y: number }[];
 }
@@ -113,6 +115,7 @@ const SingleCornerPillar: React.FC<SingleCornerPillarProps> = ({
   ceilingHeight,
   cutawayMode,
   autoHideEnabled,
+  showTopCap,
   focusedRoomId,
   rooms,
 }) => {
@@ -196,6 +199,21 @@ const SingleCornerPillar: React.FC<SingleCornerPillarProps> = ({
             transparent={opacity < 0.98}
             opacity={opacity}
             depthWrite={opacity > 0.85}
+          />
+        </mesh>
+      )}
+
+      {/* Matching 4mm Obsidian Maquette Top-Cap (Orbit/Dollhouse View) */}
+      {showTopCap && opacity > 0.7 && (
+        <mesh position={[0, H + 0.0024, 0]} receiveShadow>
+          <boxGeometry args={[T + 0.004, 0.004, T + 0.004]} />
+          <meshStandardMaterial
+            color="#18181b"
+            roughness={0.62}
+            metalness={0.12}
+            polygonOffset
+            polygonOffsetFactor={-2}
+            polygonOffsetUnits={-2}
           />
         </mesh>
       )}

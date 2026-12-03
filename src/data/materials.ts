@@ -298,6 +298,21 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     unit: 'sqm',
     description: 'Cleft-face natural slate with dark charcoal grout joints.',
   },
+  {
+    id: 'floor_warm_carpet',
+    name: 'Soft Woven Wool Carpet',
+    category: 'flooring',
+    type: 'procedural',
+    color: '#d8cfc4',
+    secondaryColor: '#c4b8aa',
+    pattern: 'plaster',
+    roughness: 0.96,
+    metalness: 0.0,
+    tileSizeMeters: 0.6,
+    pricePerUnit: 32.0,
+    unit: 'sqm',
+    description: 'Plush warm oatmeal woven wool carpeting for cozy bedrooms and lounges.',
+  },
 
   // ==========================================
   // CEILING FINISHES (4 Items)

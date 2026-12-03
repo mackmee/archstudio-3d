@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { usePreferencesStore } from '@/store/usePreferencesStore';
-import { getTranslation } from '@/lib/i18n';
+import { getTranslation, furnitureNames } from '@/lib/i18n';
 import { StudioMenuDrawer } from './StudioMenuDrawer';
 import {
   Footprints,
@@ -14,6 +14,12 @@ import {
   Sparkles,
   Menu,
   ChevronDown,
+  RotateCcw,
+  RotateCw,
+  Copy,
+  Trash2,
+  Move,
+  X,
 } from 'lucide-react';
 
 interface Viewer3DHUDProps {
@@ -32,16 +38,35 @@ export const Viewer3DHUD: React.FC<Viewer3DHUDProps> = ({
   const {
     rooms,
     walls,
+    furniture,
+    selected3DTarget,
     view3dSettings,
     setCameraMode3D,
     setFocusedRoomId,
     setCurrentMode,
+    setSelected3DTarget,
+    updateFurniture,
+    duplicateFurniture,
+    removeFurniture,
   } = useFloorplanStore();
 
   const { language } = usePreferencesStore();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const isOrbit = view3dSettings.cameraMode === 'orbit';
+  const selectedFurniture =
+    selected3DTarget?.type === 'furniture' && selected3DTarget.id
+      ? furniture.find((f) => f.id === selected3DTarget.id) || null
+      : null;
+
+  const rotateSelectedBy = (deltaDeg: number) => {
+    if (!selectedFurniture) return;
+    const step15 = Math.PI / 12;
+    const deltaRad = (deltaDeg * Math.PI) / 180;
+    let nextRot = Math.round((selectedFurniture.rotationY + deltaRad) / step15) * step15;
+    nextRot = ((nextRot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    updateFurniture(selectedFurniture.id, { rotationY: Number(nextRot.toFixed(4)) });
+  };
 
   return (
     <>
@@ -53,6 +78,97 @@ export const Viewer3DHUD: React.FC<Viewer3DHUDProps> = ({
         onQuickSnapshotPng={onQuickSnapshotPng}
         isCapturingSnapshot={isCapturingSnapshot}
       />
+
+      {/* Floating Quick-Action Pill for Selected 3D Furniture */}
+      {selectedFurniture && !isMenuOpen && (
+        <div className="absolute inset-x-0 bottom-20 pointer-events-none z-30 flex justify-center px-3 select-none animate-in fade-in slide-in-from-bottom-2 duration-150">
+          <div className="pointer-events-auto bg-white/95 dark:bg-slate-950/92 backdrop-blur-xl border border-cyan-500/40 px-3 py-1.5 rounded-2xl shadow-2xl flex flex-wrap items-center gap-2 max-w-[95vw]">
+            {/* Item Title + Drag Hint */}
+            <div className="flex items-center gap-1.5 pr-1 border-r border-slate-200 dark:border-slate-800">
+              <Move className="w-3.5 h-3.5 text-cyan-500 shrink-0" />
+              <span className="text-xs font-bold text-slate-900 dark:text-white max-w-[140px] truncate">
+                {furnitureNames[selectedFurniture.catalogId]?.[language] || selectedFurniture.name}
+              </span>
+            </div>
+
+            {/* 1. Rotate (-45° / +45°) */}
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => rotateSelectedBy(-45)}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition cursor-pointer"
+                title={getTranslation(language, 'furnActionRotateLeft')}
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-cyan-500" />
+                <span>-45°</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => rotateSelectedBy(45)}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition cursor-pointer"
+                title={getTranslation(language, 'furnActionRotateRight')}
+              >
+                <RotateCw className="w-3.5 h-3.5 text-cyan-500" />
+                <span>+45°</span>
+              </button>
+            </div>
+
+            {/* 2. Scale Presets (0.85x / 1.0x / 1.15x) */}
+            <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-900 p-0.5 rounded-xl border border-slate-200 dark:border-slate-800">
+              {[0.85, 1.0, 1.15].map((sc) => {
+                const isActive = Math.abs(selectedFurniture.scale - sc) < 0.03;
+                return (
+                  <button
+                    key={sc}
+                    type="button"
+                    onClick={() => updateFurniture(selectedFurniture.id, { scale: sc })}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-mono font-bold transition cursor-pointer ${
+                      isActive
+                        ? 'bg-cyan-500 text-slate-950 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                    }`}
+                    title={getTranslation(language, 'furnActionScale')}
+                  >
+                    {sc}x
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 3. Duplicate (+0.6m) */}
+            <button
+              type="button"
+              onClick={() => duplicateFurniture(selectedFurniture.id)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 border border-indigo-500/35 transition cursor-pointer"
+              title={getTranslation(language, 'duplicate')}
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{getTranslation(language, 'duplicate')}</span>
+            </button>
+
+            {/* 4. Delete */}
+            <button
+              type="button"
+              onClick={() => removeFurniture(selectedFurniture.id)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 border border-rose-500/35 transition cursor-pointer"
+              title={getTranslation(language, 'deleteItem')}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{getTranslation(language, 'deleteItem')}</span>
+            </button>
+
+            {/* Deselect */}
+            <button
+              type="button"
+              onClick={() => setSelected3DTarget(null)}
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              title="ESC"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Single-Row Clean Minimalist Bottom Dock */}
       <div className="absolute inset-x-0 bottom-4 pointer-events-none z-30 flex justify-center px-3 select-none">

@@ -49,6 +49,8 @@ export const ProceduralFurnitureModel: React.FC<ModelProps> = ({ modelType, colo
       return <FloorLamp color={primaryColor} isWarmGlowActive={isWarmGlowActive} />;
     case 'potted_plant':
       return <PottedPlant color={primaryColor} />;
+    case 'wall_art':
+      return <FramedWallArt color={primaryColor} />;
     default:
       return (
         <mesh position={[0, 0.4, 0]} castShadow receiveShadow>
@@ -887,6 +889,41 @@ const Toilet: React.FC<{ color: string }> = ({ color }) => (
     <mesh position={[0.04, 0.82, -0.09]}>
       <circleGeometry args={[0.02, 16]} />
       <meshStandardMaterial color="#64748b" metalness={0.8} />
+    </mesh>
+  </group>
+);
+
+// 16. Gallery Framed Abstract Wall Art (Hangs at eye-level y=1.55m)
+const FramedWallArt: React.FC<{ color: string }> = ({ color }) => (
+  <group position={[0, 1.55, 0]}>
+    {/* Outer Slim Walnut & Brass Gallery Frame */}
+    <RoundedBox args={[1.04, 0.88, 0.045]} radius={0.01} smoothness={2} castShadow receiveShadow>
+      <meshStandardMaterial color="#4a311c" roughness={0.45} metalness={0.08} />
+    </RoundedBox>
+    {/* Inner Linen Mat Board */}
+    <mesh position={[0, 0, 0.024]}>
+      <boxGeometry args={[0.94, 0.78, 0.008]} />
+      <meshStandardMaterial color="#f5f0e8" roughness={0.88} />
+    </mesh>
+    {/* Minimalist Textured Abstract Canvas Composition */}
+    <mesh position={[0, 0, 0.029]}>
+      <boxGeometry args={[0.78, 0.62, 0.006]} />
+      <meshStandardMaterial color={color || '#d6c7b2'} roughness={0.9} />
+    </mesh>
+    {/* Sculptural Terracotta Arch Relief */}
+    <mesh position={[-0.12, -0.06, 0.034]}>
+      <cylinderGeometry args={[0.16, 0.16, 0.006, 20]} />
+      <meshStandardMaterial color="#b96b4d" roughness={0.85} />
+    </mesh>
+    {/* Deep Charcoal Accent Circle */}
+    <mesh position={[0.16, 0.1, 0.035]} rotation={[Math.PI / 2, 0, 0]}>
+      <cylinderGeometry args={[0.11, 0.11, 0.006, 20]} />
+      <meshStandardMaterial color="#27272a" roughness={0.75} />
+    </mesh>
+    {/* Thin Brushed Gold Accent Line */}
+    <mesh position={[0.04, -0.16, 0.036]}>
+      <boxGeometry args={[0.42, 0.012, 0.004]} />
+      <meshStandardMaterial color="#d4af37" metalness={0.88} roughness={0.22} />
     </mesh>
   </group>
 );

@@ -125,10 +125,12 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
         </mesh>
       )}
 
-      {/* 2.5 Dark Studio Mode Matte Architectural Display Plinth */}
-      {view3dSettings.darkStudioMode && (
+      {/* 2.5 Architectural Display Plinth (Dark Studio & Light Studio Modes) */}
+      {(view3dSettings.backdropMode === 'dark_studio' ||
+        view3dSettings.backdropMode === 'light_studio' ||
+        view3dSettings.darkStudioMode) && (
         <group>
-          {/* Upper Matte Charcoal Plinth Slab */}
+          {/* Upper Matte Plinth Slab */}
           <mesh
             position={[bounds.centerX, -0.21, bounds.centerZ]}
             receiveShadow
@@ -136,16 +138,24 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
             onClick={() => setSelected3DTarget(null)}
           >
             <boxGeometry args={[bounds.width + 1.2, 0.12, bounds.depth + 1.2]} />
-            <meshStandardMaterial color="#1a1d24" roughness={0.88} metalness={0.08} />
+            <meshStandardMaterial
+              color={view3dSettings.backdropMode === 'light_studio' ? '#e2e6ec' : '#1a1d24'}
+              roughness={0.88}
+              metalness={0.06}
+            />
           </mesh>
-          {/* Lower Obsidian Pedestal Base */}
+          {/* Lower Pedestal Base */}
           <mesh
             position={[bounds.centerX, -0.32, bounds.centerZ]}
             receiveShadow
             onClick={() => setSelected3DTarget(null)}
           >
             <boxGeometry args={[bounds.width + 2.0, 0.1, bounds.depth + 2.0]} />
-            <meshStandardMaterial color="#111318" roughness={0.92} metalness={0.05} />
+            <meshStandardMaterial
+              color={view3dSettings.backdropMode === 'light_studio' ? '#cfd6df' : '#111318'}
+              roughness={0.92}
+              metalness={0.04}
+            />
           </mesh>
         </group>
       )}
@@ -153,15 +163,35 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
       {/* 3. Studio Ground Plane (Shadow Receiver & Backdrop) */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
-        position={[bounds.centerX, view3dSettings.darkStudioMode ? -0.375 : -0.16, bounds.centerZ]}
+        position={[
+          bounds.centerX,
+          view3dSettings.backdropMode === 'dark_studio' ||
+          view3dSettings.backdropMode === 'light_studio' ||
+          view3dSettings.darkStudioMode
+            ? -0.375
+            : -0.16,
+          bounds.centerZ,
+        ]}
         receiveShadow
         onClick={() => setSelected3DTarget(null)}
       >
         <planeGeometry args={[140, 140]} />
         <meshStandardMaterial
-          color={view3dSettings.darkStudioMode ? '#101216' : '#060911'}
+          color={
+            view3dSettings.backdropMode === 'light_studio'
+              ? '#edf0f3'
+              : view3dSettings.backdropMode === 'dark_studio' || view3dSettings.darkStudioMode
+              ? '#101216'
+              : '#060911'
+          }
           roughness={0.95}
-          metalness={view3dSettings.darkStudioMode ? 0.04 : 0.1}
+          metalness={
+            view3dSettings.backdropMode === 'light_studio' ||
+            view3dSettings.backdropMode === 'dark_studio' ||
+            view3dSettings.darkStudioMode
+              ? 0.04
+              : 0.1
+          }
         />
       </mesh>
 

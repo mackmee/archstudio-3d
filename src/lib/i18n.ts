@@ -231,6 +231,23 @@ export const translations = {
     timeShortSunset: 'Quyosh botishi',
     timeShortNight: 'Tun',
 
+    // Stage 10B: Interactive 3D Doors, Dragging, 3-Way Studio Backdrop, Radar & 2D Floor Swatches
+    backdropLabel: 'Sahna Foni (Studiya)',
+    backdropSky: 'Osmon',
+    backdropLightStudio: 'Yorug‘ Studiya',
+    backdropDarkStudio: 'Qorong‘u Studiya',
+    furnActionRotateLeft: 'Chapga burish (-45°)',
+    furnActionRotateRight: 'O‘ngga burish (+45°)',
+    furnActionScale: 'O‘lchamni o‘zgartirish',
+    miniMapRadarTitle: 'Mini-Xarita',
+    miniMapClickHint: 'Bosing',
+    miniMapClickTooltip: 'Xonaga o‘tish uchun xaritadagi istalgan joyni bosing',
+    floorSwatchBarTitle: 'Pol qoplamasi (2D & 3D)',
+    floorSwatchOak: 'Eman Parket',
+    floorSwatchMarble: 'Marmar',
+    floorSwatchTile: 'Kafel / Plitka',
+    floorSwatchCarpet: 'Yumshoq Gilam',
+
     // 3D Design Sidebar
     tabMaterials: 'Materiallar',
     tabFurniture: 'Mebel & Jihoz',
@@ -667,6 +684,23 @@ export const translations = {
     timeShortSunset: 'Закат',
     timeShortNight: 'Ночь',
 
+    // Stage 10B: Interactive 3D Doors, Dragging, 3-Way Studio Backdrop, Radar & 2D Floor Swatches
+    backdropLabel: 'Фон Сцены (Студия)',
+    backdropSky: 'Небо',
+    backdropLightStudio: 'Светлая Студия',
+    backdropDarkStudio: 'Темная Студия',
+    furnActionRotateLeft: 'Повернуть влево (-45°)',
+    furnActionRotateRight: 'Повернуть вправо (+45°)',
+    furnActionScale: 'Масштаб предмета',
+    miniMapRadarTitle: 'Мини-Карта',
+    miniMapClickHint: 'Клик',
+    miniMapClickTooltip: 'Кликните в любую точку комнаты для телепортации',
+    floorSwatchBarTitle: 'Покрытие пола (2D & 3D)',
+    floorSwatchOak: 'Дуб Паркет',
+    floorSwatchMarble: 'Мрамор',
+    floorSwatchTile: 'Плитка',
+    floorSwatchCarpet: 'Мягкий Ковер',
+
     // 3D Design Sidebar
     tabMaterials: 'Материалы',
     tabFurniture: 'Мебель и Декор',
@@ -908,6 +942,7 @@ export const materialNames: Record<string, { uz: string; ru: string }> = {
   floor_warm_travertine: { uz: 'Iliq Travertin Plitka', ru: 'Теплый Травертин Плитка' },
   floor_light_concrete: { uz: 'Och Silliqlangan Beton', ru: 'Светлый Шлифованный Бетон' },
   floor_slate_tile: { uz: 'To‘q Slanets Plitka', ru: 'Темная Сланцевая Плитка' },
+  floor_warm_carpet: { uz: 'Yumshoq Jun Gilam (Carpet)', ru: 'Мягкий Шерстяной Ковер' },
   ceil_matte_white: { uz: 'Mat Oq Gipsokarton', ru: 'Матовый Белый Гипсокартон' },
   ceil_warm_cream: { uz: 'Iliq Qaymoqrang Shift', ru: 'Теплый Сливочный Потолок' },
   ceil_acoustic_wood: { uz: 'Akustik Yog‘och Panellar', ru: 'Акустические Деревянные Панели' },
@@ -930,4 +965,7 @@ export const furnitureNames: Record<string, { uz: string; ru: string }> = {
   furn_curtains_pleated: { uz: 'Shiftgacha Cho‘zilgan Pardalar', ru: 'Шторы от Потолка до Пола' },
   furn_floor_lamp: { uz: 'Zamonaviy Arkasimon Torsher', ru: 'Арочный Торшер' },
   furn_potted_plant: { uz: 'Katta Monstera O‘simligi', ru: 'Монстера в Керамическом Кашпо' },
+  furn_wall_art: { uz: 'Ramkali Devor Kartinasi', ru: 'Картина в Галерейной Раме' },
+  furn_curtain: { uz: 'Shiftgacha Cho‘zilgan Pardalar', ru: 'Шторы от Потолка до Пола' },
+  furn_plant: { uz: 'Katta Monstera O‘simligi', ru: 'Монстера в Керамическом Кашпо' },
 };

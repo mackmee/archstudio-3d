@@ -597,6 +597,16 @@ export const FloorplanCanvas: React.FC = () => {
       const boxW = Math.max(80, textMetrics.width + 24);
       const boxH = fontSize + 16;
 
+      // Subtle 2D Floor Material Swatch Preview Halo when floor swatch is assigned
+      if (room.color) {
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.min(48, Math.max(26, pixelsPerMeter * 0.65)), 0, Math.PI * 2);
+        ctx.fillStyle = room.color;
+        ctx.globalAlpha = isLight ? 0.28 : 0.2;
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+      }
+
       // Badge Card
       ctx.beginPath();
       ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 8);
@@ -610,11 +620,16 @@ export const FloorplanCanvas: React.FC = () => {
       ctx.strokeStyle = isSelected ? '#0284c7' : roomBadgeBorder;
       ctx.stroke();
 
-      // Icon Dot
+      // Icon / Floor Swatch Dot
       ctx.beginPath();
-      ctx.arc(-boxW / 2 + 10, 0, 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = isSelected ? '#0284c7' : '#10b981';
+      ctx.arc(-boxW / 2 + 10, 0, 4, 0, Math.PI * 2);
+      ctx.fillStyle = room.color || (isSelected ? '#0284c7' : '#10b981');
       ctx.fill();
+      if (room.color) {
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = isLight ? '#475569' : '#e2e8f0';
+        ctx.stroke();
+      }
 
       // Text
       ctx.fillStyle = isSelected ? (isLight ? '#0369a1' : '#38bdf8') : roomBadgeText;

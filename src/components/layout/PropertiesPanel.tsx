@@ -2,6 +2,8 @@
 
 import React, { useRef } from 'react';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
+import { usePreferencesStore } from '@/store/usePreferencesStore';
+import { getTranslation } from '@/lib/i18n';
 import { distance, formatMeters } from '@/lib/geometry';
 import { getMaterialById } from '@/data/materials';
 import {
@@ -28,6 +30,7 @@ export const PropertiesPanel: React.FC = () => {
     pixelsPerMeter,
     setPixelsPerMeter,
     floorMaterialId,
+    setFloorMaterial,
     ceilingMaterialId,
     setCurrentMode,
     setSelected3DTarget,
@@ -47,6 +50,7 @@ export const PropertiesPanel: React.FC = () => {
     setActiveTool,
   } = useFloorplanStore();
 
+  const { language } = usePreferencesStore();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedWall = walls.find((w) => w.id === selectedId);
@@ -383,6 +387,67 @@ export const PropertiesPanel: React.FC = () => {
                       {preset}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* Instant 2D Floor Material Swatch Bar */}
+              <div className="pt-2 border-t border-slate-900 space-y-2">
+                <span className="text-slate-400 font-medium flex items-center gap-1.5">
+                  <Palette className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{getTranslation(language, 'floorSwatchBarTitle')}</span>
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    {
+                      id: 'floor_natural_oak',
+                      label: getTranslation(language, 'floorSwatchOak'),
+                      color: '#d4b996',
+                      accent: '#b69062',
+                    },
+                    {
+                      id: 'floor_carrara_marble',
+                      label: getTranslation(language, 'floorSwatchMarble'),
+                      color: '#f1f5f9',
+                      accent: '#94a3b8',
+                    },
+                    {
+                      id: 'floor_warm_travertine',
+                      label: getTranslation(language, 'floorSwatchTile'),
+                      color: '#e6ded1',
+                      accent: '#bfb29c',
+                    },
+                    {
+                      id: 'floor_warm_carpet',
+                      label: getTranslation(language, 'floorSwatchCarpet'),
+                      color: '#d8cfc4',
+                      accent: '#a89a8a',
+                    },
+                  ].map((sw) => {
+                    const isActive = floorMaterialId === sw.id;
+                    return (
+                      <button
+                        key={sw.id}
+                        type="button"
+                        onClick={() => {
+                          setFloorMaterial(sw.id);
+                          updateRoom(selectedRoom.id, { color: sw.color });
+                        }}
+                        className={`flex items-center gap-2 p-1.5 rounded-lg border text-left transition cursor-pointer ${
+                          isActive
+                            ? 'bg-amber-500/15 border-amber-400/60 text-amber-200'
+                            : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        <span
+                          className="w-5 h-5 rounded-md border border-white/20 shrink-0 shadow-inner"
+                          style={{
+                            background: `linear-gradient(135deg, ${sw.color} 0%, ${sw.accent} 100%)`,
+                          }}
+                        />
+                        <span className="text-[11px] font-semibold truncate">{sw.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

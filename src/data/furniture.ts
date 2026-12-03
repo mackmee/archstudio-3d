@@ -16,6 +16,7 @@ export type ProceduralModelType =
   | 'curtains_pleated'
   | 'floor_lamp'
   | 'potted_plant'
+  | 'wall_art'
   | 'custom_glb';
 
 export interface FurnitureCatalogItem {
@@ -203,10 +204,26 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     modelType: 'potted_plant',
     description: 'Lush indoor tropical Monstera Deliciosa plant in a fluted terracotta ceramic pot.',
   },
+  {
+    id: 'furn_wall_art',
+    name: 'Framed Abstract Wall Art',
+    category: 'decor',
+    dimensions: { width: 1.0, height: 0.85, depth: 0.06 },
+    price: 140,
+    defaultColor: '#d6c7b2',
+    modelType: 'wall_art',
+    description: 'Gallery-framed minimalist textured canvas artwork in a slim walnut & brass frame.',
+  },
 ];
 
+const FURNITURE_CATALOG_ALIASES: Record<string, string> = {
+  furn_curtain: 'furn_curtains_pleated',
+  furn_plant: 'furn_potted_plant',
+};
+
 export function getFurnitureCatalogItem(catalogId: string): FurnitureCatalogItem {
-  const found = FURNITURE_CATALOG.find((item) => item.id === catalogId);
+  const resolvedId = FURNITURE_CATALOG_ALIASES[catalogId] || catalogId;
+  const found = FURNITURE_CATALOG.find((item) => item.id === resolvedId);
   return (
     found || {
       id: catalogId,

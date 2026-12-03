@@ -81,7 +81,7 @@ export const ViewModeBar: React.FC = () => {
       );
       return;
     }
-    const res = autoFurnishFloorplan(rooms, walls, furniture);
+    const res = autoFurnishFloorplan(rooms, walls, furniture, openings);
     if (res.addedCount > 0) {
       useFloorplanStore.setState({ furniture: res.newFurniture });
       showFeedback(

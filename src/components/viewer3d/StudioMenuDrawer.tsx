@@ -92,6 +92,7 @@ export const StudioMenuDrawer: React.FC<StudioMenuDrawerProps> = ({
   const {
     rooms,
     walls,
+    openings,
     furniture,
     view3dSettings,
     setCameraFov,
@@ -99,7 +100,7 @@ export const StudioMenuDrawer: React.FC<StudioMenuDrawerProps> = ({
     toggleCutawayMode,
     toggleCeiling3D,
     toggleRoomLabels3D,
-    toggleDarkStudioMode,
+    setBackdropMode,
     setView3dSettings,
     setTimeOfDay,
   } = useFloorplanStore();
@@ -131,7 +132,7 @@ export const StudioMenuDrawer: React.FC<StudioMenuDrawerProps> = ({
 
   const handleAutoFurnish = () => {
     if (rooms.length === 0) return;
-    const res = autoFurnishFloorplan(rooms, walls, furniture);
+    const res = autoFurnishFloorplan(rooms, walls, furniture, openings);
     if (res.addedCount > 0) {
       useFloorplanStore.setState({ furniture: res.newFurniture });
       showToast(
@@ -344,14 +345,55 @@ export const StudioMenuDrawer: React.FC<StudioMenuDrawerProps> = ({
               <span>{getTranslation(language, 'menuSectionGraphics')}</span>
             </div>
 
-            {/* Dark Studio Backdrop Toggle */}
-            <ToggleRow
-              icon={<Aperture className="w-4 h-4 text-amber-500" />}
-              label={getTranslation(language, 'darkStudioToggle')}
-              description={getTranslation(language, 'darkStudioTooltip')}
-              checked={view3dSettings.darkStudioMode}
-              onChange={toggleDarkStudioMode}
-            />
+            {/* 3-Way Studio Backdrop Switcher (Osmon | Yorug‘ Studiya | Qorong‘u Studiya) */}
+            <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                <Aperture className="w-3.5 h-3.5 text-amber-500" />
+                <span>{getTranslation(language, 'backdropLabel')}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'sky',
+                      label: getTranslation(language, 'backdropSky'),
+                      activeStyle: 'bg-sky-500/20 text-sky-700 dark:text-sky-300 border-sky-500/40',
+                    },
+                    {
+                      id: 'light_studio',
+                      label: getTranslation(language, 'backdropLightStudio'),
+                      activeStyle:
+                        'bg-slate-200 text-slate-900 dark:bg-slate-200 dark:text-slate-950 border-slate-400',
+                    },
+                    {
+                      id: 'dark_studio',
+                      label: getTranslation(language, 'backdropDarkStudio'),
+                      activeStyle:
+                        'bg-slate-900 text-amber-300 border-amber-500/50',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const activeMode =
+                    view3dSettings.backdropMode ||
+                    (view3dSettings.darkStudioMode ? 'dark_studio' : 'sky');
+                  const isSelected = activeMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setBackdropMode(opt.id)}
+                      className={`py-1.5 px-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer truncate ${
+                        isSelected
+                          ? `${opt.activeStyle} shadow-xs`
+                          : 'bg-white dark:bg-slate-950/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             {/* Graphics Quality Segmented Toggle (High SSAO+Bloom vs Fast 60 FPS) */}
             <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2">

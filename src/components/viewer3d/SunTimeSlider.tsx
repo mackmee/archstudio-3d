@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 
 export const SunTimeSlider: React.FC = () => {
-  const { view3dSettings, setTimeOfDay, setCameraMode3D } = useFloorplanStore();
+  const { view3dSettings, setTimeOfDay, setCameraMode3D, setBackdropMode } = useFloorplanStore();
   const { language } = usePreferencesStore();
   // Default collapsed so the top 3D viewport stays wide open
   const [isExpanded, setIsExpanded] = useState(false);
@@ -26,6 +26,8 @@ export const SunTimeSlider: React.FC = () => {
   const currentTime = view3dSettings.timeOfDay ?? 13.0;
   const formattedTime = formatTimeOfDay(currentTime);
   const isWalkthrough = view3dSettings.cameraMode === 'walkthrough';
+  const activeBackdrop =
+    view3dSettings.backdropMode || (view3dSettings.darkStudioMode ? 'dark_studio' : 'sky');
 
   const presets = [
     {
@@ -165,6 +167,30 @@ export const SunTimeSlider: React.FC = () => {
                 className="w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-amber-500 bg-gradient-to-r from-amber-400 via-sky-300 to-indigo-900 shadow-inner"
               />
               <Moon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+            </div>
+
+            {/* 3-Way Studio Backdrop Quick Switcher */}
+            <div className="grid grid-cols-3 gap-1 pt-1 border-t border-slate-200 dark:border-slate-800/80">
+              {(
+                [
+                  { id: 'sky', label: getTranslation(language, 'backdropSky') },
+                  { id: 'light_studio', label: getTranslation(language, 'backdropLightStudio') },
+                  { id: 'dark_studio', label: getTranslation(language, 'backdropDarkStudio') },
+                ] as const
+              ).map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setBackdropMode(b.id)}
+                  className={`py-1 px-1.5 rounded-lg text-[10px] font-bold border transition cursor-pointer truncate ${
+                    activeBackdrop === b.id
+                      ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border-cyan-500/40'
+                      : 'bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {b.label}
+                </button>
+              ))}
             </div>
           </div>
         )}

@@ -1,8 +1,9 @@
 'use client';
 
-import React, { Suspense, useMemo, useEffect } from 'react';
+import React, { Suspense, useMemo, useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { TransformControls, useGLTF } from '@react-three/drei';
+import { useThree, ThreeEvent } from '@react-three/fiber';
+import { useGLTF } from '@react-three/drei';
 import { PlacedFurniture } from '@/types/floorplan';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { getFurnitureCatalogItem } from '@/data/furniture';
@@ -13,6 +14,7 @@ interface FurnitureMesh3DProps {
 }
 
 export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
+  const { camera, gl } = useThree();
   const {
     selected3DTarget,
     setSelected3DTarget,
@@ -25,12 +27,19 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
   const isSelected =
     selected3DTarget?.type === 'furniture' && selected3DTarget.id === item.id;
 
+  const isDraggingRef = useRef(false);
+  const grabOffsetRef = useRef<{ dx: number; dz: number }>({ dx: 0, dz: 0 });
+  const dragPlaneRef = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
+  const raycasterRef = useRef(new THREE.Raycaster());
+  const hitPointRef = useRef(new THREE.Vector3());
+  const ndcRef = useRef(new THREE.Vector2());
+
   const catalogItem = useMemo(
     () => getFurnitureCatalogItem(item.catalogId),
     [item.catalogId]
   );
 
-  // Compute outer bounding box from walls to prevent placing furniture far out into void
+  // Compute outer bounding box from walls to keep furniture inside the floorplan bounds
   const outerBounds = useMemo(() => {
     if (!walls || walls.length === 0) return null;
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -40,23 +49,81 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
       minZ = Math.min(minZ, w.start.y, w.end.y);
       maxZ = Math.max(maxZ, w.start.y, w.end.y);
     }
-    // Safe margin of 0.8 meters around exterior walls
     return {
-      minX: minX - 0.8,
-      maxX: maxX + 0.8,
-      minZ: minZ - 0.8,
-      maxZ: maxZ + 0.8,
+      minX: minX - 0.6,
+      maxX: maxX + 0.6,
+      minZ: minZ - 0.6,
+      maxZ: maxZ + 0.6,
     };
   }, [walls]);
 
-  // Compute selection ring radius based on item footprint
+  // Selection ring radius based on item footprint
   const ringRadius = useMemo(() => {
     const w = catalogItem.dimensions.width;
     const d = catalogItem.dimensions.depth;
-    return Math.max(0.6, Math.sqrt(w * w + d * d) / 2 + 0.15);
+    return Math.max(0.55, Math.sqrt(w * w + d * d) / 2 + 0.14);
   }, [catalogItem.dimensions]);
 
-  // Handle keyboard shortcuts when this furniture item is selected
+  // Direct y=0 floor-plane raycast dragging listeners
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      if (!isDraggingRef.current) return;
+
+      const rect = gl.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      ndcRef.current.set(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+
+      raycasterRef.current.setFromCamera(ndcRef.current, camera);
+      const hit = raycasterRef.current.ray.intersectPlane(
+        dragPlaneRef.current,
+        hitPointRef.current
+      );
+      if (!hit) return;
+
+      let nextX = hit.x + grabOffsetRef.current.dx;
+      let nextZ = hit.z + grabOffsetRef.current.dz;
+
+      if (outerBounds) {
+        nextX = Math.max(outerBounds.minX, Math.min(outerBounds.maxX, nextX));
+        nextZ = Math.max(outerBounds.minZ, Math.min(outerBounds.maxZ, nextZ));
+      }
+
+      updateFurniture(item.id, {
+        position: [
+          Number(nextX.toFixed(3)),
+          item.position[1],
+          Number(nextZ.toFixed(3)),
+        ],
+      });
+    };
+
+    const onPointerUp = () => {
+      if (!isDraggingRef.current) return;
+      isDraggingRef.current = false;
+      setIsTransformDragging(false);
+      document.body.style.cursor = 'auto';
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false;
+        setIsTransformDragging(false);
+        document.body.style.cursor = 'auto';
+      }
+    };
+  }, [camera, gl, item.id, item.position, outerBounds, setIsTransformDragging, updateFurniture]);
+
+  // Keyboard shortcuts when selected: R rotates cleanly in 15° increments, Delete removes
   useEffect(() => {
     if (!isSelected) return;
 
@@ -67,13 +134,12 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
 
       if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
-        // Snap rotation angle to nearest 45 degrees (PI / 4)
-        const step = Math.PI / 4;
-        let nextRot = Math.round((item.rotationY + step) / step) * step;
+        // Snap cleanly to 15° (PI / 12) increments
+        const step = Math.PI / 12;
+        const delta = e.shiftKey ? -step : step;
+        let nextRot = Math.round((item.rotationY + delta) / step) * step;
         nextRot = ((nextRot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-        updateFurniture(item.id, {
-          rotationY: nextRot,
-        });
+        updateFurniture(item.id, { rotationY: Number(nextRot.toFixed(4)) });
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         removeFurniture(item.id);
@@ -86,11 +152,48 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isSelected, item.id, item.rotationY, updateFurniture, removeFurniture, setSelected3DTarget]);
 
-  const furnitureContent = (
+  const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
+    // Only drag with primary mouse button / touch
+    if (e.button !== 0) return;
+    e.stopPropagation();
+
+    setSelected3DTarget({ type: 'furniture', id: item.id });
+
+    // Set horizontal drag plane at item's Y elevation
+    dragPlaneRef.current.set(new THREE.Vector3(0, 1, 0), -item.position[1]);
+    const hit = e.ray.intersectPlane(dragPlaneRef.current, hitPointRef.current);
+    if (hit) {
+      grabOffsetRef.current = {
+        dx: item.position[0] - hit.x,
+        dz: item.position[2] - hit.z,
+      };
+    } else {
+      grabOffsetRef.current = { dx: 0, dz: 0 };
+    }
+
+    isDraggingRef.current = true;
+    setIsTransformDragging(true);
+    document.body.style.cursor = 'grabbing';
+  };
+
+  return (
     <group
       position={item.position}
       rotation={[0, item.rotationY, 0]}
       scale={[item.scale, item.scale, item.scale]}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        if (!isDraggingRef.current) {
+          document.body.style.cursor = 'grab';
+        }
+      }}
+      onPointerOut={(e) => {
+        e.stopPropagation();
+        if (!isDraggingRef.current) {
+          document.body.style.cursor = 'auto';
+        }
+      }}
+      onPointerDown={handlePointerDown}
       onClick={(e) => {
         e.stopPropagation();
         setSelected3DTarget({ type: 'furniture', id: item.id });
@@ -108,7 +211,7 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
         />
       )}
 
-      {/* Selection Glowing Neon Footprint Halo on Floor */}
+      {/* Selection Glowing Footprint Halo on Floor */}
       {isSelected && (
         <group position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <mesh>
@@ -117,7 +220,7 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
               color="#0284c7"
               side={THREE.DoubleSide}
               transparent
-              opacity={0.2}
+              opacity={0.18}
             />
           </mesh>
           <mesh>
@@ -126,45 +229,13 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
               color="#38bdf8"
               side={THREE.DoubleSide}
               transparent
-              opacity={0.85}
+              opacity={0.9}
             />
           </mesh>
         </group>
       )}
     </group>
   );
-
-  if (isSelected) {
-    return (
-      <TransformControls
-        mode="translate"
-        showY={catalogItem.category === 'curtains'}
-        onMouseDown={() => setIsTransformDragging(true)}
-        onMouseUp={() => setIsTransformDragging(false)}
-        onObjectChange={(e?: THREE.Event) => {
-          const targetObj = (e?.target as unknown as { object?: THREE.Object3D })?.object;
-          if (targetObj) {
-            const p = targetObj.position;
-            let clampedX = p.x;
-            let clampedZ = p.z;
-            if (outerBounds) {
-              clampedX = Math.max(outerBounds.minX, Math.min(outerBounds.maxX, clampedX));
-              clampedZ = Math.max(outerBounds.minZ, Math.min(outerBounds.maxZ, clampedZ));
-            }
-            const newY = catalogItem.category === 'curtains' ? Math.max(0, p.y) : 0;
-            targetObj.position.set(clampedX, newY, clampedZ);
-            updateFurniture(item.id, {
-              position: [clampedX, newY, clampedZ],
-            });
-          }
-        }}
-      >
-        {furnitureContent}
-      </TransformControls>
-    );
-  }
-
-  return furnitureContent;
 };
 
 // -------------------------------------------------------------

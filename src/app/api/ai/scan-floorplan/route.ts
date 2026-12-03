@@ -513,7 +513,12 @@ Return ONLY valid JSON matching this schema:
     // If Gemini detected fewer than 2 furniture items, auto-furnish the rooms
     let finalFurniture = detectedFurniture;
     if (finalFurniture.length < 2 && convertedRooms.length > 0) {
-      const autoResult = autoFurnishFloorplan(convertedRooms, finalWalls, finalFurniture);
+      const autoResult = autoFurnishFloorplan(
+        convertedRooms,
+        finalWalls,
+        finalFurniture,
+        finalOpenings
+      );
       finalFurniture = autoResult.newFurniture;
     }
 

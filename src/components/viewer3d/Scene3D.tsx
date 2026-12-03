@@ -18,6 +18,7 @@ import { Viewer3DHUD } from './Viewer3DHUD';
 import { SunTimeSlider } from './SunTimeSlider';
 import { DesignSidebar } from './DesignSidebar';
 import { PhotorealRenderModal } from './PhotorealRenderModal';
+import { WalkthroughMiniMap, WalkthroughPose } from './WalkthroughMiniMap';
 import { Sparkles, Layers } from 'lucide-react';
 
 interface CanvasSnapshotBridgeProps {
@@ -63,6 +64,12 @@ export const Scene3D: React.FC = () => {
   const [isPhotorealModalOpen, setIsPhotorealModalOpen] = useState(false);
 
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const walkthroughPoseRef = useRef<WalkthroughPose>({ x: 0, z: 0, yaw: 0 });
+  const teleportTargetRef = useRef<{ x: number; z: number } | null>(null);
+
+  const handleMiniMapTeleport = useCallback((worldX: number, worldZ: number) => {
+    teleportTargetRef.current = { x: worldX, z: worldZ };
+  }, []);
 
   const handleResetCamera = () => {
     setResetSignal((prev) => prev + 1);
@@ -210,16 +217,25 @@ export const Scene3D: React.FC = () => {
   const currentTime = view3dSettings.timeOfDay ?? 13.0;
   const lighting = useMemo(() => calculateLighting(currentTime), [currentTime]);
 
-  const darkStudioMode = Boolean(view3dSettings.darkStudioMode);
+  const backdropMode =
+    view3dSettings.backdropMode || (view3dSettings.darkStudioMode ? 'dark_studio' : 'sky');
+  const darkStudioMode = backdropMode === 'dark_studio';
+  const lightStudioMode = backdropMode === 'light_studio';
   const highQualityPostProcessing = Boolean(view3dSettings.highQualityPostProcessing);
 
   // In Dark Studio Mode or Sunset/Night, activate warm 3000K architectural interior glow & LED coves
   const effectiveInteriorLightIntensity = darkStudioMode
     ? Math.max(lighting.interiorLightIntensity, 1.35)
+    : lightStudioMode
+    ? 0.0
     : lighting.interiorLightIntensity;
   const isWarmGlowActive = effectiveInteriorLightIntensity > 0.15;
 
-  const containerBgColor = darkStudioMode ? '#121418' : lighting.bgColor;
+  const containerBgColor = darkStudioMode
+    ? '#121418'
+    : lightStudioMode
+    ? '#f1f3f5'
+    : lighting.bgColor;
 
   const focusedRoomName = useMemo(() => {
     if (!view3dSettings.focusedRoomId) return '';
@@ -228,9 +244,10 @@ export const Scene3D: React.FC = () => {
 
   const initialRenderMood: 'day' | 'sunset' | 'night' = useMemo(() => {
     if (darkStudioMode || currentTime >= 19.8) return 'night';
+    if (lightStudioMode) return 'day';
     if (currentTime < 7.5 || currentTime >= 17.0) return 'sunset';
     return 'day';
-  }, [darkStudioMode, currentTime]);
+  }, [darkStudioMode, lightStudioMode, currentTime]);
 
   return (
     <div
@@ -253,11 +270,16 @@ export const Scene3D: React.FC = () => {
       >
         <CanvasSnapshotBridge glCanvasRef={glCanvasRef} />
 
-        {/* Backdrop: Luxury Obsidian Studio Void vs Dynamic Physical Sky */}
+        {/* Backdrop: Dark Obsidian Studio | Light Gallery Studio | Dynamic Physical Sky */}
         {darkStudioMode ? (
           <>
             <color attach="background" args={['#121418']} />
             <fog attach="fog" args={['#121418', 32, 85]} />
+          </>
+        ) : lightStudioMode ? (
+          <>
+            <color attach="background" args={['#f1f3f5']} />
+            <fog attach="fog" args={['#f1f3f5', 36, 95]} />
           </>
         ) : (
           <Sky
@@ -271,23 +293,23 @@ export const Scene3D: React.FC = () => {
 
         {/* Dynamic Studio Ambient & Hemisphere Fill Lighting */}
         <ambientLight
-          color={darkStudioMode ? '#f5efe6' : lighting.ambientColor}
-          intensity={darkStudioMode ? 0.34 : lighting.ambientIntensity}
+          color={darkStudioMode ? '#f5efe6' : lightStudioMode ? '#ffffff' : lighting.ambientColor}
+          intensity={darkStudioMode ? 0.34 : lightStudioMode ? 0.65 : lighting.ambientIntensity}
         />
         <hemisphereLight
           args={[
-            darkStudioMode ? '#fdebd0' : lighting.hemiSky,
-            darkStudioMode ? '#14171f' : lighting.hemiGround,
-            darkStudioMode ? 0.42 : lighting.hemiIntensity,
+            darkStudioMode ? '#fdebd0' : lightStudioMode ? '#ffffff' : lighting.hemiSky,
+            darkStudioMode ? '#14171f' : lightStudioMode ? '#cbd5e1' : lighting.hemiGround,
+            darkStudioMode ? 0.42 : lightStudioMode ? 0.55 : lighting.hemiIntensity,
           ]}
           position={[0, 50, 0]}
         />
 
         {/* Moving Sun / Studio Key Directional Light with Soft PCF Shadows */}
         <directionalLight
-          position={darkStudioMode ? [14, 20, 12] : lighting.sunPos}
-          color={darkStudioMode ? '#fff3e0' : lighting.sunColor}
-          intensity={darkStudioMode ? 1.15 : lighting.sunIntensity}
+          position={darkStudioMode || lightStudioMode ? [14, 22, 12] : lighting.sunPos}
+          color={darkStudioMode ? '#fff3e0' : lightStudioMode ? '#fffdf8' : lighting.sunColor}
+          intensity={darkStudioMode ? 1.15 : lightStudioMode ? 1.4 : lighting.sunIntensity}
           castShadow
           shadow-mapSize-width={2048}
           shadow-mapSize-height={2048}
@@ -366,8 +388,16 @@ export const Scene3D: React.FC = () => {
           rooms={rooms}
           ceilingHeight={ceilingHeight}
           resetSignal={resetSignal}
+          walkthroughPoseRef={walkthroughPoseRef}
+          teleportTargetRef={teleportTargetRef}
         />
       </Canvas>
+
+      {/* Live 2D Walkthrough Mini-Map Radar (Top-Left in Walkthrough Mode) */}
+      <WalkthroughMiniMap
+        poseRef={walkthroughPoseRef}
+        onTeleport={handleMiniMapTeleport}
+      />
 
       {/* Floating Interactive Sunrise-to-Night Time Slider at Top-Center */}
       <SunTimeSlider />

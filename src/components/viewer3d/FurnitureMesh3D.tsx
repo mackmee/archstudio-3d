@@ -24,6 +24,7 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
     updateFurniture,
     removeFurniture,
     setIsDraggingFurniture3D,
+    interactionMode3D,
     walls,
   } = useFloorplanStore();
 
@@ -218,8 +219,15 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
 
   const handleBodyPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0) return;
-    e.stopPropagation();
 
+    // Gate floor dragging strictly to 'move' mode OR holding Alt/Option key in 'view' mode.
+    // In default 'view' mode without Alt, let OrbitControls handle 360° camera rotation smoothly!
+    const canDragNow = interactionMode3D === 'move' || e.altKey;
+    if (!canDragNow) {
+      return;
+    }
+
+    e.stopPropagation();
     setSelected3DTarget({ type: 'furniture', id: item.id });
 
     dragPlaneRef.current.set(new THREE.Vector3(0, 1, 0), -item.position[1]);
@@ -269,12 +277,12 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
       rotation={[0, item.rotationY, 0]}
       scale={[item.scale, item.scale, item.scale]}
     >
-      {/* Interactive Furniture Body (Drag anywhere on floor) */}
+      {/* Interactive Furniture Body (Click to select in View mode; drag on floor in Move mode or Alt+Drag) */}
       <group
         onPointerOver={(e) => {
           e.stopPropagation();
           if (dragModeRef.current === 'none') {
-            document.body.style.cursor = 'grab';
+            document.body.style.cursor = interactionMode3D === 'move' ? 'grab' : 'pointer';
           }
         }}
         onPointerOut={(e) => {
@@ -285,6 +293,8 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
         }}
         onPointerDown={handleBodyPointerDown}
         onClick={(e) => {
+          // Only select on clean click (ignore if user just finished a 360° camera orbit drag)
+          if (e.delta > 5) return;
           e.stopPropagation();
           setSelected3DTarget({ type: 'furniture', id: item.id });
         }}

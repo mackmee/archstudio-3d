@@ -13,13 +13,66 @@ import { FloorAndCeiling } from './FloorAndCeiling';
 import { FurnitureMesh3D } from './FurnitureMesh3D';
 import { CeilingFixtures3D } from './CeilingFixtures3D';
 import { PostProcessingEffects } from './PostProcessingEffects';
-import { CameraControls3D } from './CameraControls3D';
+import { CameraControls3D, WalkthroughInputState } from './CameraControls3D';
 import { Viewer3DHUD } from './Viewer3DHUD';
 import { SunTimeSlider } from './SunTimeSlider';
 import { DesignSidebar } from './DesignSidebar';
 import { PhotorealRenderModal } from './PhotorealRenderModal';
 import { WalkthroughMiniMap, WalkthroughPose } from './WalkthroughMiniMap';
 import { Sparkles, Layers } from 'lucide-react';
+
+interface DirectionalSunLightProps {
+  centerX: number;
+  centerZ: number;
+  sunOffset: [number, number, number];
+  color: string;
+  intensity: number;
+}
+
+/**
+ * House-centered Directional Sun/Moon Light with tight PCFSoftShadowMap frustum
+ * so real shadows cast cleanly across floors & furniture in ALL backdrop modes.
+ */
+const DirectionalSunLight: React.FC<DirectionalSunLightProps> = ({
+  centerX,
+  centerZ,
+  sunOffset,
+  color,
+  intensity,
+}) => {
+  const lightRef = useRef<THREE.DirectionalLight | null>(null);
+  const { scene } = useThree();
+
+  useEffect(() => {
+    const light = lightRef.current;
+    if (!light) return;
+    light.target.position.set(centerX, 0, centerZ);
+    scene.add(light.target);
+    light.target.updateMatrixWorld();
+    return () => {
+      scene.remove(light.target);
+    };
+  }, [scene, centerX, centerZ]);
+
+  return (
+    <directionalLight
+      ref={lightRef}
+      position={[centerX + sunOffset[0], sunOffset[1], centerZ + sunOffset[2]]}
+      color={color}
+      intensity={intensity}
+      castShadow
+      shadow-mapSize={[2048, 2048]}
+      shadow-camera-near={0.5}
+      shadow-camera-far={65}
+      shadow-camera-left={-18}
+      shadow-camera-right={18}
+      shadow-camera-top={18}
+      shadow-camera-bottom={-18}
+      shadow-bias={-0.0004}
+      shadow-normalBias={0.03}
+    />
+  );
+};
 
 interface CanvasSnapshotBridgeProps {
   glCanvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -66,6 +119,12 @@ export const Scene3D: React.FC = () => {
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const walkthroughPoseRef = useRef<WalkthroughPose>({ x: 0, z: 0, yaw: 0 });
   const teleportTargetRef = useRef<{ x: number; z: number } | null>(null);
+  const walkInputRef = useRef<WalkthroughInputState>({
+    forward: false,
+    backward: false,
+    left: false,
+    right: false,
+  });
 
   const handleMiniMapTeleport = useCallback((worldX: number, worldZ: number) => {
     teleportTargetRef.current = { x: worldX, z: worldZ };
@@ -223,18 +282,16 @@ export const Scene3D: React.FC = () => {
   const lightStudioMode = backdropMode === 'light_studio';
   const highQualityPostProcessing = Boolean(view3dSettings.highQualityPostProcessing);
 
-  // In Dark Studio Mode or Sunset/Night, activate warm 3000K architectural interior glow & LED coves
+  // In Dark Studio Mode or Sunset/Night (in ANY backdrop mode), activate warm 3000K interior glow & LED coves
   const effectiveInteriorLightIntensity = darkStudioMode
     ? Math.max(lighting.interiorLightIntensity, 1.35)
-    : lightStudioMode
-    ? 0.0
     : lighting.interiorLightIntensity;
   const isWarmGlowActive = effectiveInteriorLightIntensity > 0.15;
 
   const containerBgColor = darkStudioMode
     ? '#14171d'
     : lightStudioMode
-    ? '#eef2f6'
+    ? lighting.studioBackdropColor
     : lighting.bgColor;
 
   const focusedRoomName = useMemo(() => {
@@ -256,9 +313,9 @@ export const Scene3D: React.FC = () => {
         className="flex-1 relative min-w-0 h-full overflow-hidden transition-colors duration-500"
         style={{ backgroundColor: containerBgColor }}
       >
-        {/* 3D WebGL Canvas with preserveDrawingBuffer, ACESFilmic ToneMapping & Soft Shadows */}
+        {/* 3D WebGL Canvas with preserveDrawingBuffer, ACESFilmic ToneMapping & PCFSoftShadowMap */}
         <Canvas
-          shadows
+          shadows="soft"
           camera={{ position: [10, 9, 10], fov: 55, near: 0.1, far: 200 }}
           gl={{
             preserveDrawingBuffer: true,
@@ -272,7 +329,7 @@ export const Scene3D: React.FC = () => {
         >
           <CanvasSnapshotBridge glCanvasRef={glCanvasRef} />
 
-          {/* Backdrop: Dark Obsidian Studio | Bright Gallery Studio (#eef2f6) | Dynamic Physical Sky */}
+          {/* Backdrop: Dark Obsidian Studio | Dynamic Light Studio (shifts to twilight at night) | Physical Sky */}
           {darkStudioMode ? (
             <>
               <color attach="background" args={['#14171d']} />
@@ -280,8 +337,8 @@ export const Scene3D: React.FC = () => {
             </>
           ) : lightStudioMode ? (
             <>
-              <color attach="background" args={['#eef2f6']} />
-              <fog attach="fog" args={['#eef2f6', 38, 100]} />
+              <color attach="background" args={[lighting.studioBackdropColor]} />
+              <fog attach="fog" args={[lighting.studioBackdropColor, 38, 100]} />
             </>
           ) : (
             <Sky
@@ -293,37 +350,44 @@ export const Scene3D: React.FC = () => {
             />
           )}
 
-          {/* Dynamic Studio Ambient & Hemisphere Fill Lighting */}
+          {/* Balanced Ambient & Hemisphere Fill (kept crisp so real sun/moon shadows read vividly!) */}
           <ambientLight
-            color={darkStudioMode ? '#f5efe6' : lightStudioMode ? '#fffdf9' : lighting.ambientColor}
-            intensity={darkStudioMode ? 0.34 : lightStudioMode ? 0.72 : lighting.ambientIntensity}
+            color={darkStudioMode ? '#f5efe6' : lighting.ambientColor}
+            intensity={
+              darkStudioMode
+                ? Math.min(lighting.ambientIntensity, 0.28)
+                : lightStudioMode
+                ? lighting.isNight
+                  ? 0.14
+                  : lighting.ambientIntensity
+                : lighting.ambientIntensity
+            }
           />
           <hemisphereLight
             args={[
-              darkStudioMode ? '#fdebd0' : lightStudioMode ? '#ffffff' : lighting.hemiSky,
-              darkStudioMode ? '#14171f' : lightStudioMode ? '#dbe4ee' : lighting.hemiGround,
-              darkStudioMode ? 0.42 : lightStudioMode ? 0.62 : lighting.hemiIntensity,
+              darkStudioMode ? '#fdebd0' : lighting.hemiSky,
+              darkStudioMode
+                ? '#14171f'
+                : lightStudioMode && !lighting.isNight
+                ? '#cbd5e1'
+                : lighting.hemiGround,
+              darkStudioMode ? 0.34 : lighting.hemiIntensity,
             ]}
             position={[0, 50, 0]}
           />
 
-          {/* Moving Sun / Studio Key Directional Light with Soft PCF Shadows */}
-          <directionalLight
-            position={darkStudioMode || lightStudioMode ? [14, 22, 12] : lighting.sunPos}
-            color={darkStudioMode ? '#fff3e0' : lightStudioMode ? '#fffaf0' : lighting.sunColor}
-            intensity={darkStudioMode ? 1.15 : lightStudioMode ? 1.45 : lighting.sunIntensity}
-          castShadow
-          shadow-mapSize-width={2048}
-          shadow-mapSize-height={2048}
-          shadow-camera-near={0.5}
-          shadow-camera-far={80}
-          shadow-camera-left={-30}
-          shadow-camera-right={30}
-          shadow-camera-top={30}
-          shadow-camera-bottom={-30}
-          shadow-bias={-0.0004}
-          shadow-normalBias={0.02}
-        />
+          {/* House-Centered Dynamic Sun / Moon Directional Light with Real Soft Shadows in ALL Backdrop Modes */}
+          <DirectionalSunLight
+            centerX={bounds.centerX}
+            centerZ={bounds.centerZ}
+            sunOffset={lighting.sunPos}
+            color={lighting.sunColor}
+            intensity={
+              darkStudioMode
+                ? Math.max(lighting.sunIntensity * 0.85, 0.35)
+                : lighting.sunIntensity
+            }
+          />
 
         {/* Subtle Cool Rim Light in Dark Studio Mode to define exterior silhouettes */}
         {darkStudioMode && (
@@ -349,6 +413,8 @@ export const Scene3D: React.FC = () => {
           ceilingHeight={ceilingHeight}
           showCeiling={view3dSettings.showCeiling}
           showRoomLabels={view3dSettings.showRoomLabels && !isCapturingSnapshot}
+          isNight={lighting.isNight}
+          onFloorTeleport={handleMiniMapTeleport}
         />
 
         {/* Parametric Wall Meshes with Cutouts, Doors, Windows & Recessed 3000K LED Coves */}
@@ -383,15 +449,17 @@ export const Scene3D: React.FC = () => {
         {/* Studio Post-Processing: N8AO Deep Corner Shadows + Selective Warm Bloom */}
         <PostProcessingEffects enabled={highQualityPostProcessing} />
 
-        {/* Camera Controls (Orbit Dollhouse / Interior Walkthrough) */}
+        {/* Camera Controls (Orbit Dollhouse / Matterport-Style 360° Interior Walkthrough) */}
         <CameraControls3D
           mode={view3dSettings.cameraMode}
           walls={walls}
+          openings={openings}
           rooms={rooms}
           ceilingHeight={ceilingHeight}
           resetSignal={resetSignal}
           walkthroughPoseRef={walkthroughPoseRef}
           teleportTargetRef={teleportTargetRef}
+          walkInputRef={walkInputRef}
         />
       </Canvas>
 
@@ -410,6 +478,7 @@ export const Scene3D: React.FC = () => {
         onOpenPhotorealRender={() => void handleOpenPhotorealRender()}
         onQuickSnapshotPng={handleQuickSnapshotPng}
         isCapturingSnapshot={isCapturingSnapshot}
+        walkInputRef={walkInputRef}
       />
 
       {/* Empty State Overlay if no walls exist */}

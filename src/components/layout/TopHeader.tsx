@@ -62,6 +62,7 @@ export const TopHeader: React.FC = () => {
     setCurrentProjectId,
     setLastSavedAt,
     getReadinessChecklist,
+    setIs3DEntryModalOpen,
   } = useFloorplanStore();
 
   const { user, signOut } = useAuthStore();
@@ -72,6 +73,7 @@ export const TopHeader: React.FC = () => {
     setLanguage,
     currency,
     setCurrency,
+    skip3DEntryModal,
   } = usePreferencesStore();
 
   const [isGuideOpen, setIsGuideOpen] = useState(false);
@@ -279,7 +281,18 @@ export const TopHeader: React.FC = () => {
             return (
               <React.Fragment key={step.mode}>
                 <button
-                  onClick={() => setCurrentMode(step.mode)}
+                  onClick={() => {
+                    if (
+                      step.mode === '3d' &&
+                      currentMode !== '3d' &&
+                      walls.length > 0 &&
+                      !skip3DEntryModal
+                    ) {
+                      setIs3DEntryModalOpen(true);
+                      return;
+                    }
+                    setCurrentMode(step.mode);
+                  }}
                   className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 ${
                     isActive
                       ? 'bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 shadow-xs'

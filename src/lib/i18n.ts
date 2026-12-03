@@ -286,6 +286,22 @@ export const translations = {
     furnScaleResetHint: '100% ga qaytarish uchun bosing',
     recommendedColorsTitle: 'Tavsiya etilgan ranglar to‘plami',
 
+    // Stage 13: 3D Interaction Separation, 360° Walkthrough & Entry Offer Modal
+    modeView360: 'Ko‘rish (360°)',
+    modeMoveFurniture: 'Mebel surish',
+    furnActionMove: 'Surish',
+    walkthroughDpadHint: 'Sichqoncha bilan yurish (yoki WASD · Polga 2 marta bosing)',
+    entryModalTitle: '3D Studiyaga Xush Kelibsiz — Qanday boshlaymiz?',
+    entryModalSubtitle: 'Uyingizni tayyor dizayn, 360° virtual sayr yoki toza arxitektura maketi ko‘rinishida oching',
+    entryOptDesignTitle: 'Avto-Mebel va Tayyor Dizayn bilan ochish',
+    entryOptDesignDesc: 'Bo‘sh xonalarga avtomatik mebel qo‘yiladi, Issiq Minimalizm uslubi va oltin quyosh soyalari yoqiladi.',
+    entryOptWalkTitle: 'Ichkarida Sayr (360° Virtual Tur)',
+    entryOptWalkDesc: 'Bo‘sh xonalar jihozlanadi va siz to‘g‘ridan-to‘g‘ri mehmonxona markazida (1.65 m) 360° sayrni boshlaysiz.',
+    entryOptRawTitle: 'Oddiy 3D Maket ko‘rinishida ochish',
+    entryOptRawDesc: 'Mebel va pardozlashni o‘zgartirmasdan hozirgi toza 3D arxitektura modelini ochadi.',
+    entryDontAskAgain: 'Keyingi safar so‘ramaslik',
+    menuReopenEntryAssistant: '3D Boshlash Yordamchisi',
+
     // 3D Design Sidebar
     tabMaterials: 'Materiallar',
     tabFurniture: 'Mebel & Jihoz',
@@ -776,6 +792,22 @@ export const translations = {
     furnScaleLabel: 'Размер:',
     furnScaleResetHint: 'Нажмите для сброса к 100%',
     recommendedColorsTitle: 'Рекомендуемые цветовые сочетания',
+
+    // Stage 13: 3D Interaction Separation, 360° Walkthrough & Entry Offer Modal
+    modeView360: 'Обзор (360°)',
+    modeMoveFurniture: 'Двигать мебель',
+    furnActionMove: 'Двигать',
+    walkthroughDpadHint: 'Ходьба мышью (или WASD · Двойной клик по полу для перехода)',
+    entryModalTitle: 'Добро пожаловать в 3D Студию — С чего начнем?',
+    entryModalSubtitle: 'Откройте дом с готовым дизайном, в режиме 360° прогулки или как чистый 3D макет',
+    entryOptDesignTitle: 'Открыть с Авто-Мебелью и Готовым Дизайном',
+    entryOptDesignDesc: 'Автоматически обставит пустые комнаты, применит «Теплый Минимализм» и золотой солнечный свет с тенями.',
+    entryOptWalkTitle: 'Прогулка Внутри (360° Виртуальный Тур)',
+    entryOptWalkDesc: 'Обставит комнаты и сразу перенесет вас внутрь гостиной на уровень глаз (1.65 м) для 360° осмотра.',
+    entryOptRawTitle: 'Открыть как обычный 3D Макет',
+    entryOptRawDesc: 'Откроет текущую архитектурную 3D модель без изменения мебели и отделки.',
+    entryDontAskAgain: 'Больше не спрашивать',
+    menuReopenEntryAssistant: 'Помощник старта 3D',
 
     // 3D Design Sidebar
     tabMaterials: 'Материалы',

@@ -20,8 +20,9 @@ import {
 } from 'lucide-react';
 
 export const ProjectReadinessCard: React.FC = () => {
-  const { getReadinessChecklist, setCurrentMode, walls } = useFloorplanStore();
-  const { language } = usePreferencesStore();
+  const { getReadinessChecklist, setCurrentMode, setIs3DEntryModalOpen, walls } =
+    useFloorplanStore();
+  const { language, skip3DEntryModal } = usePreferencesStore();
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   const checklist = getReadinessChecklist();
@@ -149,8 +150,14 @@ export const ProjectReadinessCard: React.FC = () => {
           <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80">
             {checklist.isReadyFor3D ? (
               <button
-                onClick={() => setCurrentMode('3d')}
-                className="w-full py-2.5 px-3 rounded-xl font-bold text-xs bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white shadow-lg shadow-cyan-500/30 flex items-center justify-center gap-2 transition group animate-pulse hover:animate-none"
+                onClick={() => {
+                  if (!skip3DEntryModal && walls.length > 0) {
+                    setIs3DEntryModalOpen(true);
+                  } else {
+                    setCurrentMode('3d');
+                  }
+                }}
+                className="w-full py-2.5 px-3 rounded-xl font-bold text-xs bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white shadow-lg shadow-cyan-500/30 flex items-center justify-center gap-2 transition group animate-pulse hover:animate-none cursor-pointer"
               >
                 <Box className="w-4 h-4 text-cyan-200" />
                 <span>{getTranslation(language, 'generate3D')}</span>

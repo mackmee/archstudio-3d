@@ -620,7 +620,7 @@ const Door3D: React.FC<Door3DProps> = ({
     if (cameraMode === 'walkthrough' && !isOpen) {
       const cam = state.camera.position;
       const distXZ = Math.hypot(cam.x - worldX, cam.z - worldZ);
-      if (distXZ < 1.3) {
+      if (distXZ < 1.4) {
         setDoorOpen(openingId, true);
       }
     }

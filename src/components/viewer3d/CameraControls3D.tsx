@@ -1,34 +1,96 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
-import { useThree, useFrame } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import { OrbitControls as DreiOrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
-import { Wall, Room } from '@/types/floorplan';
+import { Wall, Opening, Room } from '@/types/floorplan';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import type { WalkthroughPose } from './WalkthroughMiniMap';
+
+export interface WalkthroughInputState {
+  forward: boolean;
+  backward: boolean;
+  left: boolean;
+  right: boolean;
+}
 
 interface CameraControls3DProps {
   mode: 'orbit' | 'walkthrough';
   walls: Wall[];
+  openings: Opening[];
   rooms: Room[];
   ceilingHeight: number;
   resetSignal?: number;
   walkthroughPoseRef?: React.MutableRefObject<WalkthroughPose>;
   teleportTargetRef?: React.MutableRefObject<{ x: number; z: number } | null>;
+  walkInputRef?: React.MutableRefObject<WalkthroughInputState>;
+}
+
+const EYE_HEIGHT = 1.65;
+const LOOK_OFFSET_DIST = 0.05;
+const WALL_COLLISION_MARGIN = 0.35;
+
+/**
+ * Checks whether a candidate 2D walk point (x, z) collides with any solid wall segment,
+ * allowing smooth passage through doorway openings along that wall.
+ */
+function collidesWithWalls(
+  px: number,
+  pz: number,
+  walls: Wall[],
+  openings: Opening[]
+): boolean {
+  for (const w of walls) {
+    const ax = w.start.x;
+    const az = w.start.y;
+    const bx = w.end.x;
+    const bz = w.end.y;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const lenSq = dx * dx + dz * dz;
+    if (lenSq < 0.0001) continue;
+
+    const len = Math.sqrt(lenSq);
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq));
+    const cx = ax + t * dx;
+    const cz = az + t * dz;
+    const dist = Math.hypot(px - cx, pz - cz);
+
+    const clearance = WALL_COLLISION_MARGIN + (w.thickness || 0.16) * 0.5;
+    if (dist < clearance) {
+      // Allow passage if the user is aligned with a doorway opening on this wall
+      const uPos = t * len;
+      let insideDoorway = false;
+      for (const op of openings) {
+        if (op.wallId !== w.id || op.type !== 'door') continue;
+        const doorCenter = op.positionRatio * len;
+        const doorHalf = op.width * 0.5 + 0.18;
+        if (Math.abs(uPos - doorCenter) <= doorHalf) {
+          insideDoorway = true;
+          break;
+        }
+      }
+      if (!insideDoorway) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export const CameraControls3D: React.FC<CameraControls3DProps> = ({
   mode,
   walls,
+  openings,
   rooms,
   ceilingHeight = 2.8,
   resetSignal = 0,
   walkthroughPoseRef,
   teleportTargetRef,
+  walkInputRef,
 }) => {
-  const { gl } = useThree();
   const { isTransformDragging, isDraggingFurniture3D, view3dSettings, setCameraMode3D } =
     useFloorplanStore();
   const orbitRef = useRef<OrbitControlsImpl | null>(null);
@@ -41,15 +103,19 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
     }
   }, [orbitLocked]);
 
-  // Walkthrough internal state
-  const keysPressed = useRef<{ [key: string]: boolean }>({});
-  const isDragging = useRef(false);
-  const euler = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
+  // Walkthrough keyboard state
+  const keysPressed = useRef<Record<string, boolean>>({});
   const needsPositionInit = useRef(true);
 
   // Focused Room Animation state
   const prevFocusedRoom = useRef<string | null>(null);
   const isTransitioningToRoom = useRef(false);
+
+  // Reusable scratch vectors (zero allocations inside useFrame)
+  const lookDirRef = useRef(new THREE.Vector3());
+  const forwardRef = useRef(new THREE.Vector3());
+  const rightRef = useRef(new THREE.Vector3());
+  const moveRef = useRef(new THREE.Vector3());
 
   useEffect(() => {
     if (view3dSettings.focusedRoomId !== prevFocusedRoom.current) {
@@ -57,18 +123,19 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
       if (view3dSettings.focusedRoomId) {
         isTransitioningToRoom.current = true;
       } else {
-        // Reset to whole apartment view
         needsPositionInit.current = true;
       }
     }
   }, [view3dSettings.focusedRoomId]);
 
-  // Calculate center of walls
+  // Calculate house footprint center
   const center = useRef<THREE.Vector3>(new THREE.Vector3(4, 1.4, 3));
-
   useEffect(() => {
     if (walls.length === 0) return;
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    let minX = Infinity,
+      maxX = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity;
     walls.forEach((w) => {
       minX = Math.min(minX, w.start.x, w.end.x);
       maxX = Math.max(maxX, w.start.x, w.end.x);
@@ -83,7 +150,7 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
     needsPositionInit.current = true;
   }, [mode, resetSignal]);
 
-  // Event listeners for Walkthrough Mode (Keyboard + Mouse Drag Look)
+  // Keyboard listeners for Walkthrough Mode (WASD / Arrow keys / Shift sprint / ESC exit)
   useEffect(() => {
     if (mode !== 'walkthrough') return;
 
@@ -103,51 +170,45 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
       keysPressed.current[e.key.toLowerCase()] = false;
     };
 
-    const onMouseDown = (e: MouseEvent) => {
-      if (e.button === 0) {
-        isDragging.current = true;
-      }
-    };
-
-    const onMouseUp = () => {
-      isDragging.current = false;
-    };
-
-    const onMouseMove = (e: MouseEvent) => {
-      if (!isDragging.current) return;
-
-      const movementX = e.movementX || 0;
-      const movementY = e.movementY || 0;
-
-      // Sensitivity
-      euler.current.y -= movementX * 0.0025;
-      euler.current.x -= movementY * 0.0025;
-
-      // Clamp vertical pitch to prevent flipping
-      euler.current.x = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, euler.current.x));
+    const onBlur = () => {
+      keysPressed.current = {};
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    const canvas = gl.domElement;
-    canvas.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mouseup', onMouseUp);
-    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('blur', onBlur);
 
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      canvas.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mouseup', onMouseUp);
-      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('blur', onBlur);
+      keysPressed.current = {};
     };
-  }, [mode, gl, setCameraMode3D]);
+  }, [mode, setCameraMode3D]);
 
-  // Frame Loop: Handles camera init & Walkthrough translation
+  // Helper to place camera + tiny 0.05m forward look target in Walkthrough mode
+  const placeWalkthroughAt = (
+    activeCamera: THREE.Camera,
+    x: number,
+    z: number,
+    yawRad = -Math.PI / 4
+  ) => {
+    activeCamera.position.set(x, EYE_HEIGHT, z);
+    const tx = x + Math.sin(yawRad) * LOOK_OFFSET_DIST;
+    const tz = z - Math.cos(yawRad) * LOOK_OFFSET_DIST;
+    if (orbitRef.current) {
+      orbitRef.current.target.set(tx, EYE_HEIGHT, tz);
+      orbitRef.current.update();
+    } else {
+      activeCamera.lookAt(tx, EYE_HEIGHT, tz);
+    }
+  };
+
+  // Frame Loop: Handles FOV, init, focused room glide, and Matterport-style 360° Walkthrough
   useFrame((state, delta) => {
     const activeCamera = state.camera;
 
-    // Dynamic Continuous Architectural FOV (45° – 85°)
+    // 1. Dynamic Continuous Architectural FOV (45° – 85°)
     if ('fov' in activeCamera && typeof (activeCamera as THREE.PerspectiveCamera).fov === 'number') {
       const pCam = activeCamera as THREE.PerspectiveCamera;
       const baseFov = view3dSettings.cameraFov ?? (view3dSettings.fovMode === 'wide' ? 72 : 55);
@@ -159,7 +220,7 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
       }
     }
 
-    // Handle initial placement on mode change or reset
+    // 2. Initial camera placement on mode switch or reset
     if (needsPositionInit.current) {
       needsPositionInit.current = false;
       const c = center.current;
@@ -172,22 +233,26 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
           orbitRef.current.update();
         }
       } else {
-        const startX = rooms.length > 0 ? rooms[0].x : c.x;
-        const startZ = rooms.length > 0 ? rooms[0].y : c.z;
-        activeCamera.position.set(startX, 1.65, startZ);
-        euler.current.set(0, -Math.PI / 4, 0, 'YXZ');
-        activeCamera.quaternion.setFromEuler(euler.current);
+        const focusedRoom = view3dSettings.focusedRoomId
+          ? rooms.find((r) => r.id === view3dSettings.focusedRoomId)
+          : null;
+        const startRoom = focusedRoom || rooms[0];
+        const startX = startRoom ? startRoom.x : c.x;
+        const startZ = startRoom ? startRoom.y : c.z;
+        placeWalkthroughAt(activeCamera, startX, startZ, -Math.PI / 4);
       }
       return;
     }
 
-    // Smooth animated transition to focused room
+    // 3. Smooth animated transition to focused room
     if (isTransitioningToRoom.current && view3dSettings.focusedRoomId) {
       const room = rooms.find((r) => r.id === view3dSettings.focusedRoomId);
       if (room) {
         if (mode === 'orbit') {
-          // Calculate comfortable room-relative offset so camera is not trapped inside wall
-          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+          let minX = Infinity,
+            maxX = -Infinity,
+            minY = Infinity,
+            maxY = -Infinity;
           walls.forEach((w) => {
             const midX = (w.start.x + w.end.x) / 2;
             const midY = (w.start.y + w.end.y) / 2;
@@ -202,8 +267,6 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
           const spanZ = isFinite(minY) && isFinite(maxY) ? maxY - minY : 4.0;
           const roomSpan = Math.max(spanX, spanZ);
 
-          // Elevated 45° cutaway dollhouse inspection distance:
-          // Pull back so entire room is visible without camera clipping into walls
           const inspectDist = Math.max(4.8, roomSpan * 1.35);
           const targetPos = new THREE.Vector3(room.x, 0.8, room.y);
           const camPos = new THREE.Vector3(
@@ -221,88 +284,156 @@ export const CameraControls3D: React.FC<CameraControls3DProps> = ({
               isTransitioningToRoom.current = false;
             }
           }
-        } else {
-          const camPos = new THREE.Vector3(room.x, 1.65, room.y);
-          activeCamera.position.lerp(camPos, 0.1);
-          if (activeCamera.position.distanceTo(camPos) < 0.08) {
+        } else if (orbitRef.current) {
+          // Walkthrough room jump: glide camera + target together so look direction stays smooth
+          const curX = activeCamera.position.x;
+          const curZ = activeCamera.position.z;
+          const nextX = THREE.MathUtils.lerp(curX, room.x, 0.12);
+          const nextZ = THREE.MathUtils.lerp(curZ, room.y, 0.12);
+          const dx = nextX - curX;
+          const dz = nextZ - curZ;
+          activeCamera.position.x += dx;
+          activeCamera.position.z += dz;
+          orbitRef.current.target.x += dx;
+          orbitRef.current.target.z += dz;
+          if (Math.hypot(room.x - activeCamera.position.x, room.y - activeCamera.position.z) < 0.08) {
             isTransitioningToRoom.current = false;
           }
         }
       }
     }
 
-    if (mode !== 'walkthrough') return;
+    if (mode !== 'walkthrough' || !orbitRef.current) return;
 
-    // Smooth click-to-teleport glide from 2D Mini-Map Radar
+    // 4. Smooth click / double-click / radar floor glide (moves camera & look target together)
     if (teleportTargetRef?.current) {
-      const dest = new THREE.Vector3(
-        teleportTargetRef.current.x,
-        1.65,
-        teleportTargetRef.current.z
-      );
-      activeCamera.position.lerp(dest, 0.14);
-      if (activeCamera.position.distanceTo(dest) < 0.08) {
-        activeCamera.position.copy(dest);
+      const destX = teleportTargetRef.current.x;
+      const destZ = teleportTargetRef.current.z;
+      const curX = activeCamera.position.x;
+      const curZ = activeCamera.position.z;
+      const nextX = THREE.MathUtils.lerp(curX, destX, 0.14);
+      const nextZ = THREE.MathUtils.lerp(curZ, destZ, 0.14);
+      const dx = nextX - curX;
+      const dz = nextZ - curZ;
+      activeCamera.position.x += dx;
+      activeCamera.position.z += dz;
+      orbitRef.current.target.x += dx;
+      orbitRef.current.target.z += dz;
+
+      if (Math.hypot(destX - activeCamera.position.x, destZ - activeCamera.position.z) < 0.06) {
+        const finalDx = destX - activeCamera.position.x;
+        const finalDz = destZ - activeCamera.position.z;
+        activeCamera.position.x = destX;
+        activeCamera.position.z = destZ;
+        orbitRef.current.target.x += finalDx;
+        orbitRef.current.target.z += finalDz;
         teleportTargetRef.current = null;
       }
     }
 
-    // Apply rotation
-    activeCamera.quaternion.setFromEuler(euler.current);
+    // 5. Horizontal look direction derived from OrbitControls (camera -> 0.05m look target)
+    const lookDir = lookDirRef.current
+      .copy(orbitRef.current.target)
+      .sub(activeCamera.position);
+    const forward = forwardRef.current.set(lookDir.x, 0, lookDir.z);
+    if (forward.lengthSq() < 1e-6) {
+      forward.set(0, 0, -1);
+    } else {
+      forward.normalize();
+    }
+    const right = rightRef.current.set(-forward.z, 0, forward.x).normalize();
 
+    // 6. Combine keyboard (WASD / Arrows) + on-screen D-Pad input
     const keys = keysPressed.current;
-    const isSprint = keys['ShiftLeft'] || keys['ShiftRight'];
-    const speed = (isSprint ? 5.5 : 3.0) * delta;
+    const pad = walkInputRef?.current;
+    const isSprint = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+    const speed = (isSprint ? 5.2 : 2.9) * Math.min(delta, 0.05);
 
-    // Movement direction in horizontal XZ plane
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(activeCamera.quaternion);
-    forward.y = 0;
-    forward.normalize();
+    const move = moveRef.current.set(0, 0, 0);
+    if (keys['KeyW'] || keys['ArrowUp'] || keys['w'] || pad?.forward) move.add(forward);
+    if (keys['KeyS'] || keys['ArrowDown'] || keys['s'] || pad?.backward) move.sub(forward);
+    if (keys['KeyD'] || keys['ArrowRight'] || keys['d'] || pad?.right) move.add(right);
+    if (keys['KeyA'] || keys['ArrowLeft'] || keys['a'] || pad?.left) move.sub(right);
 
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(activeCamera.quaternion);
-    right.y = 0;
-    right.normalize();
-
-    const moveVector = new THREE.Vector3();
-
-    if (keys['KeyW'] || keys['ArrowUp'] || keys['w']) moveVector.add(forward);
-    if (keys['KeyS'] || keys['ArrowDown'] || keys['s']) moveVector.sub(forward);
-    if (keys['KeyD'] || keys['ArrowRight'] || keys['d']) moveVector.add(right);
-    if (keys['KeyA'] || keys['ArrowLeft'] || keys['a']) moveVector.sub(right);
-
-    if (moveVector.lengthSq() > 0.001) {
-      // Cancel radar teleport if user starts walking manually
+    if (move.lengthSq() > 0.0001) {
       if (teleportTargetRef?.current) {
         teleportTargetRef.current = null;
       }
-      moveVector.normalize().multiplyScalar(speed);
-      activeCamera.position.add(moveVector);
+      move.normalize().multiplyScalar(speed);
+
+      const curX = activeCamera.position.x;
+      const curZ = activeCamera.position.z;
+
+      // Axis-separated wall collision sliding (0.35m margin, doorways passable)
+      let appliedDx = 0;
+      let appliedDz = 0;
+      if (!collidesWithWalls(curX + move.x, curZ, walls, openings)) {
+        appliedDx = move.x;
+      }
+      if (!collidesWithWalls(curX + appliedDx, curZ + move.z, walls, openings)) {
+        appliedDz = move.z;
+      }
+
+      if (appliedDx !== 0 || appliedDz !== 0) {
+        activeCamera.position.x += appliedDx;
+        activeCamera.position.z += appliedDz;
+        orbitRef.current.target.x += appliedDx;
+        orbitRef.current.target.z += appliedDz;
+      }
     }
 
-    // Lock camera height to human eye-level (1.65m)
-    activeCamera.position.y = 1.65;
+    // 7. Keep camera locked cleanly at eye height (1.65m) while preserving vertical pitch look angle
+    const pitchDy = orbitRef.current.target.y - activeCamera.position.y;
+    activeCamera.position.y = EYE_HEIGHT;
+    orbitRef.current.target.y = EYE_HEIGHT + pitchDy;
 
-    // Publish live position & yaw to 2D Mini-Map Radar ref (zero React re-renders)
+    // Re-normalize tiny 0.05m look offset distance so OrbitControls rotation stays crisp
+    const curOffset = lookDirRef.current
+      .copy(orbitRef.current.target)
+      .sub(activeCamera.position);
+    const offsetLen = curOffset.length();
+    if (offsetLen > 0.001 && Math.abs(offsetLen - LOOK_OFFSET_DIST) > 0.005) {
+      curOffset.multiplyScalar(LOOK_OFFSET_DIST / offsetLen);
+      orbitRef.current.target.copy(activeCamera.position).add(curOffset);
+    }
+
+    // 8. Publish live position & yaw to 2D Mini-Map Radar ref (zero React re-renders)
     if (walkthroughPoseRef) {
       walkthroughPoseRef.current.x = activeCamera.position.x;
       walkthroughPoseRef.current.z = activeCamera.position.z;
-      walkthroughPoseRef.current.yaw = euler.current.y;
+      walkthroughPoseRef.current.yaw = Math.atan2(-forward.x, -forward.z);
     }
   });
 
-  if (mode === 'orbit') {
+  if (mode === 'walkthrough') {
     return (
       <DreiOrbitControls
+        key="walkthrough-orbit"
         ref={orbitRef}
         enabled={!orbitLocked}
+        enableZoom={false}
+        enablePan={false}
         enableDamping
-        dampingFactor={0.06}
-        maxPolarAngle={Math.PI / 2 - 0.04}
-        minDistance={1.0}
-        maxDistance={45.0}
+        dampingFactor={0.08}
+        rotateSpeed={-0.55}
+        minPolarAngle={0.28}
+        maxPolarAngle={Math.PI - 0.28}
+        minDistance={LOOK_OFFSET_DIST * 0.8}
+        maxDistance={LOOK_OFFSET_DIST * 1.2}
       />
     );
   }
 
-  return null;
+  return (
+    <DreiOrbitControls
+      key="dollhouse-orbit"
+      ref={orbitRef}
+      enabled={!orbitLocked}
+      enableDamping
+      dampingFactor={0.06}
+      maxPolarAngle={Math.PI / 2 - 0.04}
+      minDistance={1.0}
+      maxDistance={45.0}
+    />
+  );
 };

@@ -11,6 +11,7 @@ import { PropertiesPanel } from '@/components/layout/PropertiesPanel';
 import { StatusBar } from '@/components/layout/StatusBar';
 import { CalibrationModal } from '@/components/editor2d/CalibrationModal';
 import { ProjectReadinessCard } from '@/components/editor2d/ProjectReadinessCard';
+import { Viewer3DEntryModal } from '@/components/viewer3d/Viewer3DEntryModal';
 import { Loader2 } from 'lucide-react';
 
 // Dynamically import Onboarding View with ssr: false
@@ -168,6 +169,8 @@ export default function Home() {
           </section>
         )}
       </div>
+      {/* 3D Studio Entry Choice / Welcome Offer Modal */}
+      <Viewer3DEntryModal />
     </main>
   );
 }

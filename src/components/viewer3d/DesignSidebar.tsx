@@ -801,46 +801,6 @@ export const DesignSidebar: React.FC = () => {
                 );
               })}
             </div>
-
-            {/* Quick Apartment Theme Presets Footer */}
-            <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 shrink-0 space-y-1.5">
-              <span className="text-[11px] text-slate-600 dark:text-slate-400 font-semibold block flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                {getTranslation(language, 'stylePresets')}:
-              </span>
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  onClick={() => {
-                    applyMaterialToAllWalls('wp_linen_beige');
-                    setFloorMaterial('floor_natural_oak');
-                    setCeilingMaterial('ceil_matte_white');
-                  }}
-                  className="py-1 px-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[10px] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 transition text-center shadow-2xs"
-                >
-                  Scandi Oak
-                </button>
-                <button
-                  onClick={() => {
-                    applyMaterialToAllWalls('wp_exposed_brick');
-                    setFloorMaterial('floor_light_concrete');
-                    setCeilingMaterial('ceil_recessed_concrete');
-                  }}
-                  className="py-1 px-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[10px] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 transition text-center shadow-2xs"
-                >
-                  Urban Loft
-                </button>
-                <button
-                  onClick={() => {
-                    applyMaterialToAllWalls('paint_pure_white');
-                    setFloorMaterial('floor_carrara_marble');
-                    setCeilingMaterial('ceil_matte_white');
-                  }}
-                  className="py-1 px-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[10px] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 transition text-center shadow-2xs"
-                >
-                  Minimalist
-                </button>
-              </div>
-            </div>
           </div>
         )}
 

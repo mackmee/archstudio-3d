@@ -14,6 +14,8 @@ interface FloorAndCeilingProps {
   ceilingHeight: number;
   showCeiling: boolean;
   showRoomLabels: boolean;
+  isNight?: boolean;
+  onFloorTeleport?: (worldX: number, worldZ: number) => void;
 }
 
 export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
@@ -22,6 +24,8 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
   ceilingHeight,
   showCeiling,
   showRoomLabels,
+  isNight = false,
+  onFloorTeleport,
 }) => {
   const {
     floorMaterialId,
@@ -82,13 +86,27 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
 
   return (
     <group>
-      {/* 1. Floor Slab */}
+      {/* 1. Floor Slab (Double-click or Shift+Click in Walkthrough glides to that exact spot) */}
       <mesh
         position={[bounds.centerX, -0.075, bounds.centerZ]}
         receiveShadow
         onClick={(e) => {
           e.stopPropagation();
+          if (
+            view3dSettings.cameraMode === 'walkthrough' &&
+            e.shiftKey &&
+            onFloorTeleport
+          ) {
+            onFloorTeleport(e.point.x, e.point.z);
+            return;
+          }
           setSelected3DTarget({ type: 'floor' });
+        }}
+        onDoubleClick={(e) => {
+          if (view3dSettings.cameraMode === 'walkthrough' && onFloorTeleport) {
+            e.stopPropagation();
+            onFloorTeleport(e.point.x, e.point.z);
+          }
         }}
       >
         <boxGeometry args={[bounds.width, 0.15, bounds.depth]} />
@@ -139,7 +157,13 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
           >
             <boxGeometry args={[bounds.width + 1.2, 0.12, bounds.depth + 1.2]} />
             <meshStandardMaterial
-              color={view3dSettings.backdropMode === 'light_studio' ? '#f8fafc' : '#1a1d24'}
+              color={
+                view3dSettings.backdropMode === 'light_studio'
+                  ? isNight
+                    ? '#1e293b'
+                    : '#f8fafc'
+                  : '#1a1d24'
+              }
               roughness={0.86}
               metalness={0.04}
             />
@@ -152,7 +176,13 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
           >
             <boxGeometry args={[bounds.width + 2.0, 0.1, bounds.depth + 2.0]} />
             <meshStandardMaterial
-              color={view3dSettings.backdropMode === 'light_studio' ? '#e2e8f0' : '#111318'}
+              color={
+                view3dSettings.backdropMode === 'light_studio'
+                  ? isNight
+                    ? '#141c2b'
+                    : '#e2e8f0'
+                  : '#111318'
+              }
               roughness={0.9}
               metalness={0.03}
             />
@@ -179,9 +209,13 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
         <meshStandardMaterial
           color={
             view3dSettings.backdropMode === 'light_studio'
-              ? '#eef2f6'
+              ? isNight
+                ? '#111827'
+                : '#eef2f6'
               : view3dSettings.backdropMode === 'dark_studio' || view3dSettings.darkStudioMode
               ? '#12151b'
+              : isNight
+              ? '#0b1120'
               : '#dce4ee'
           }
           roughness={0.95}

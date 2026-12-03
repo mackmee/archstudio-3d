@@ -103,6 +103,7 @@ export const StudioMenuDrawer: React.FC<StudioMenuDrawerProps> = ({
     setBackdropMode,
     setView3dSettings,
     setTimeOfDay,
+    setIs3DEntryModalOpen,
   } = useFloorplanStore();
 
   const { language } = usePreferencesStore();
@@ -490,6 +491,18 @@ export const StudioMenuDrawer: React.FC<StudioMenuDrawerProps> = ({
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{getTranslation(language, 'menuQuickSnapshotPng')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  setIs3DEntryModalOpen(true);
+                }}
+                className="sm:col-span-2 py-2 px-3 rounded-xl text-xs font-semibold bg-amber-500/12 hover:bg-amber-500/22 text-amber-700 dark:text-amber-300 border border-amber-500/35 flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{getTranslation(language, 'menuReopenEntryAssistant')}</span>
               </button>
             </div>
 

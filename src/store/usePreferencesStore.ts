@@ -12,6 +12,7 @@ export interface PreferencesState {
   language: Language;
   currency: Currency;
   usdToUzsRate: number;
+  skip3DEntryModal: boolean;
   hasHydrated: boolean;
 
   toggleTheme: () => void;
@@ -19,6 +20,7 @@ export interface PreferencesState {
   setLanguage: (lang: Language) => void;
   setCurrency: (currency: Currency) => void;
   setUsdToUzsRate: (rate: number) => void;
+  setSkip3DEntryModal: (skip: boolean) => void;
   setHasHydrated: (hydrated: boolean) => void;
 }
 
@@ -29,6 +31,7 @@ export const usePreferencesStore = create<PreferencesState>()(
       language: 'uz',
       currency: 'UZS',
       usdToUzsRate: 12800,
+      skip3DEntryModal: false,
       hasHydrated: false,
 
       toggleTheme: () =>
@@ -55,6 +58,8 @@ export const usePreferencesStore = create<PreferencesState>()(
 
       setUsdToUzsRate: (usdToUzsRate) => set({ usdToUzsRate: Math.max(1, usdToUzsRate) }),
 
+      setSkip3DEntryModal: (skip3DEntryModal) => set({ skip3DEntryModal }),
+
       setHasHydrated: (hasHydrated) => set({ hasHydrated }),
     }),
     {
@@ -74,6 +79,7 @@ export const usePreferencesStore = create<PreferencesState>()(
         language: state.language,
         currency: state.currency,
         usdToUzsRate: state.usdToUzsRate,
+        skip3DEntryModal: state.skip3DEntryModal,
       }),
     }
   )

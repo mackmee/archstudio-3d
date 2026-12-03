@@ -90,6 +90,10 @@ interface FloorplanStore extends ProjectState {
   setIsTransformDragging: (isDragging: boolean) => void;
   isDraggingFurniture3D: boolean;
   setIsDraggingFurniture3D: (isDragging: boolean) => void;
+  interactionMode3D: 'view' | 'move';
+  setInteractionMode3D: (mode: 'view' | 'move') => void;
+  is3DEntryModalOpen: boolean;
+  setIs3DEntryModalOpen: (open: boolean) => void;
   setView3dSettings: (partial: Partial<View3DSettings>) => void;
   toggleCeiling3D: () => void;
   toggleRoomLabels3D: () => void;
@@ -390,6 +394,10 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
     isDraggingFurniture3D: false,
     setIsDraggingFurniture3D: (isDragging) =>
       set({ isDraggingFurniture3D: isDragging, isTransformDragging: isDragging }),
+    interactionMode3D: 'view',
+    setInteractionMode3D: (mode) => set({ interactionMode3D: mode }),
+    is3DEntryModalOpen: false,
+    setIs3DEntryModalOpen: (open) => set({ is3DEntryModalOpen: open }),
 
     setView3dSettings: (partial) =>
       set((s) => ({ view3dSettings: { ...s.view3dSettings, ...partial } })),
@@ -407,6 +415,7 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
     setCameraMode3D: (mode) =>
       set((s) => ({
         view3dSettings: { ...s.view3dSettings, cameraMode: mode },
+        interactionMode3D: mode === 'walkthrough' ? 'view' : s.interactionMode3D,
       })),
     setLightingPreset: (preset) =>
       set((s) => {

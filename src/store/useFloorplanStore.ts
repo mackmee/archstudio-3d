@@ -27,6 +27,11 @@ import {
   DEFAULT_CEILING_MATERIAL_ID,
   DEFAULT_WALL_MATERIAL_ID,
 } from '@/data/materials';
+import {
+  COLOR_PALETTES,
+  getDesignStyleById,
+  getColorPaletteById,
+} from '@/data/designThemes';
 
 interface ProjectState {
   projectName: string;
@@ -90,6 +95,12 @@ interface FloorplanStore extends ProjectState {
   setLightingPreset: (preset: LightingPreset) => void;
   setTimeOfDay: (time: number) => void;
   applyInteriorPreset: (presetKey: InteriorPresetKey) => void;
+  activeStyleId: string;
+  activePaletteId: string;
+  applyDesignTheme: (options: { styleId?: string; paletteId?: string }) => {
+    appliedStyleId: string;
+    appliedPaletteId: string;
+  };
   toggleCutawayMode: () => void;
   setFocusedRoomId: (id: string | null) => void;
   toggleFovMode: () => void;
@@ -368,6 +379,8 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
       backdropMode: 'sky',
     },
     openDoors: {},
+    activeStyleId: 'warm_minimalism',
+    activePaletteId: 'warm_minimal',
     selected3DTarget: null,
     isTransformDragging: false,
     setIsTransformDragging: (isDragging) => set({ isTransformDragging: isDragging }),
@@ -469,12 +482,77 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
         walls: updatedWalls,
         floorMaterialId: floorMatId,
         ceilingMaterialId: ceilMatId,
+        activeStyleId: presetKey === 'scandi_bright' ? 'scandinavian' : presetKey,
         view3dSettings: {
           ...s.view3dSettings,
           timeOfDay,
           lightingPreset,
         },
       }));
+    },
+    applyDesignTheme: ({ styleId, paletteId }) => {
+      const state = get();
+      pushHistory();
+
+      let nextPaletteId = paletteId || state.activePaletteId;
+      if (paletteId === 'surprise_me') {
+        const concretePalettes = COLOR_PALETTES.filter((p) => !p.isSurprise);
+        const pick =
+          concretePalettes[Math.floor(Math.random() * concretePalettes.length)] ||
+          concretePalettes[0];
+        nextPaletteId = pick.id;
+      }
+
+      const nextStyleId = styleId || state.activeStyleId;
+      const styleObj = getDesignStyleById(nextStyleId);
+      const paletteObj = getColorPaletteById(nextPaletteId);
+
+      // If user explicitly clicked a Palette, let palette drive walls/floor/upholstery;
+      // if user explicitly clicked a Style, let style drive walls/floor/lighting + upholstery.
+      const usePaletteFinish = Boolean(paletteId) && !styleId;
+      const wallMatId = usePaletteFinish ? paletteObj.wallMaterialId : styleObj.wallMaterialId;
+      const floorMatId = usePaletteFinish ? paletteObj.floorMaterialId : styleObj.floorMaterialId;
+      const ceilMatId = usePaletteFinish ? paletteObj.ceilingMaterialId : styleObj.ceilingMaterialId;
+      const upholsteryTint = usePaletteFinish ? paletteObj.upholsteryColor : styleObj.upholsteryTint;
+      const accentTint = paletteObj.accentColor;
+
+      const updatedWalls = state.walls.map((w) => ({
+        ...w,
+        materialLeftId: wallMatId,
+        materialRightId: wallMatId,
+      }));
+
+      // Coordinate upholstery & soft-furnishing colors cleanly
+      const updatedFurniture = state.furniture.map((f) => {
+        if (
+          f.catalogId === 'furn_sofa_3seater' ||
+          f.catalogId === 'furn_bed_queen' ||
+          f.catalogId === 'furn_curtains_pleated' ||
+          f.catalogId === 'furn_curtain'
+        ) {
+          return { ...f, color: upholsteryTint };
+        }
+        if (f.catalogId === 'furn_armchair' || f.catalogId === 'furn_wall_art') {
+          return { ...f, color: accentTint };
+        }
+        return f;
+      });
+
+      set((s) => ({
+        walls: updatedWalls,
+        furniture: updatedFurniture,
+        floorMaterialId: floorMatId,
+        ceilingMaterialId: ceilMatId,
+        activeStyleId: styleObj.id,
+        activePaletteId: paletteObj.id,
+        view3dSettings: {
+          ...s.view3dSettings,
+          timeOfDay: styleId ? styleObj.timeOfDay : s.view3dSettings.timeOfDay,
+          lightingPreset: styleId ? styleObj.lightingPreset : s.view3dSettings.lightingPreset,
+        },
+      }));
+
+      return { appliedStyleId: styleObj.id, appliedPaletteId: paletteObj.id };
     },
     toggleCutawayMode: () =>
       set((s) => ({

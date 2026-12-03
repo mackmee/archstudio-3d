@@ -11,7 +11,12 @@ import {
   getMaterialsByCategory,
   getMaterialById,
 } from '@/data/materials';
-import { InteriorPresetKey } from '@/types/floorplan';
+import {
+  DESIGN_STYLES,
+  COLOR_PALETTES,
+  RoomFilterCategory,
+  getColorPaletteById,
+} from '@/data/designThemes';
 import {
   FurnitureCategory,
   FURNITURE_CATALOG,
@@ -33,6 +38,9 @@ import {
   Copy,
   Trash2,
   Pipette,
+  ChevronDown,
+  ChevronUp,
+  Shuffle,
 } from 'lucide-react';
 
 export const DesignSidebar: React.FC = () => {
@@ -43,7 +51,9 @@ export const DesignSidebar: React.FC = () => {
     setWallMaterial,
     applyMaterialToAllWalls,
     applyMaterialToRoom,
-    applyInteriorPreset,
+    activeStyleId,
+    activePaletteId,
+    applyDesignTheme,
     view3dSettings,
     floorMaterialId,
     setFloorMaterial,
@@ -65,6 +75,11 @@ export const DesignSidebar: React.FC = () => {
   const [activeCategory, setActiveCategory] = useState<MaterialCategory>('wallpaper');
   const [wallSide, setWallSide] = useState<'both' | 'left' | 'right'>('both');
   const [prevTargetType, setPrevTargetType] = useState<string | undefined>(selected3DTarget?.type);
+
+  // Stage 11: 12 Interior Styles & 12 5-Color Palettes Gallery Sub-state
+  const [themeGalleryTab, setThemeGalleryTab] = useState<'styles' | 'palettes'>('styles');
+  const [isThemeGalleryOpen, setIsThemeGalleryOpen] = useState(true);
+  const [roomFilter, setRoomFilter] = useState<RoomFilterCategory>('all');
 
   // Eye-Dropper (Pipetka) & Apply to Room state
   const [isEyeDropperActive, setIsEyeDropperActive] = useState(false);
@@ -331,98 +346,199 @@ export const DesignSidebar: React.FC = () => {
         {/* ============================================================ */}
         {activeTab === 'materials' && (
           <div className="flex-1 flex flex-col overflow-hidden animate-in fade-in duration-150">
-            {/* 1-Click Luxury Interior Design Presets */}
+            {/* Stage 11: 12 Interior Styles & 12 Visual 5-Color Palettes */}
             <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-b from-indigo-500/10 via-amber-500/5 to-transparent shrink-0 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsThemeGalleryOpen((prev) => !prev)}
+                  className="flex items-center gap-1.5 text-left cursor-pointer group"
+                >
                   <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition">
                     {getTranslation(language, 'designPresetsTitle')}
                   </span>
+                  {isThemeGalleryOpen ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
+
+                {/* Styles (12) vs Color Palettes (12) Switcher */}
+                <div className="flex items-center bg-slate-100 dark:bg-slate-900 p-0.5 rounded-lg border border-slate-200 dark:border-slate-800 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setThemeGalleryTab('styles');
+                      setIsThemeGalleryOpen(true);
+                    }}
+                    className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                      themeGalleryTab === 'styles'
+                        ? 'bg-white dark:bg-slate-800 text-amber-600 dark:text-amber-300 shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {getTranslation(language, 'stylesTabLabel')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setThemeGalleryTab('palettes');
+                      setIsThemeGalleryOpen(true);
+                    }}
+                    className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                      themeGalleryTab === 'palettes'
+                        ? 'bg-white dark:bg-slate-800 text-cyan-600 dark:text-cyan-300 shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {getTranslation(language, 'palettesTabLabel')}
+                  </button>
                 </div>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
-                  1-Click
-                </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-1.5">
-                {[
-                  {
-                    id: 'warm_minimalism' as InteriorPresetKey,
-                    title: getTranslation(language, 'presetWarmMinimalism'),
-                    desc: getTranslation(language, 'presetWarmMinimalismDesc'),
-                    wallColor: '#e2dcd5',
-                    floorColor: '#d4b996',
-                    timeLabel: '18:15',
-                  },
-                  {
-                    id: 'dubai_luxury' as InteriorPresetKey,
-                    title: getTranslation(language, 'presetDubaiLuxury'),
-                    desc: getTranslation(language, 'presetDubaiLuxuryDesc'),
-                    wallColor: '#cbd5e1',
-                    floorColor: '#e6ded1',
-                    timeLabel: '19:15',
-                  },
-                  {
-                    id: 'scandi_bright' as InteriorPresetKey,
-                    title: getTranslation(language, 'presetScandiBright'),
-                    desc: getTranslation(language, 'presetScandiBrightDesc'),
-                    wallColor: '#f8fafc',
-                    floorColor: '#d4b996',
-                    timeLabel: '12:30',
-                  },
-                  {
-                    id: 'modern_loft' as InteriorPresetKey,
-                    title: getTranslation(language, 'presetModernLoft'),
-                    desc: getTranslation(language, 'presetModernLoftDesc'),
-                    wallColor: '#9a3412',
-                    floorColor: '#5c4033',
-                    timeLabel: '21:30',
-                  },
-                ].map((preset) => (
-                  <button
-                    key={preset.id}
-                    onClick={() => {
-                      applyInteriorPreset(preset.id);
-                      setFeedbackMsg(
-                        `✓ ${preset.title} ${
-                          language === 'uz'
-                            ? 'butun uyga muvaffaqiyatli qo‘llandi!'
-                            : 'успешно применен ко всему дому!'
-                        }`
+              {isThemeGalleryOpen && themeGalleryTab === 'styles' && (
+                <div className="space-y-2">
+                  {/* Room Category Filter Tabs */}
+                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                    {(
+                      [
+                        { id: 'all', label: getTranslation(language, 'filterAll') },
+                        { id: 'living', label: getTranslation(language, 'furnitureLiving') },
+                        { id: 'bedroom', label: getTranslation(language, 'furnitureBedroom') },
+                        { id: 'kitchen', label: getTranslation(language, 'furnitureKitchen') },
+                        { id: 'bathroom', label: getTranslation(language, 'filterBathroom') },
+                      ] as Array<{ id: RoomFilterCategory; label: string }>
+                    ).map((rf) => (
+                      <button
+                        key={rf.id}
+                        type="button"
+                        onClick={() => setRoomFilter(rf.id)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border whitespace-nowrap transition cursor-pointer ${
+                          roomFilter === rf.id
+                            ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40'
+                            : 'bg-white/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        {rf.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* 12 Curated Interior Styles Scrollable 2-Column Grid */}
+                  <div className="grid grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-0.5">
+                    {DESIGN_STYLES.filter(
+                      (st) => roomFilter === 'all' || st.roomTags.includes(roomFilter)
+                    ).map((style) => {
+                      const isActive = activeStyleId === style.id;
+                      const styleName = language === 'ru' ? style.nameRu : style.nameUz;
+                      const styleDesc = language === 'ru' ? style.shortDescRu : style.shortDescUz;
+                      return (
+                        <button
+                          key={style.id}
+                          type="button"
+                          onClick={() => {
+                            applyDesignTheme({ styleId: style.id });
+                            setFeedbackMsg(
+                              `✓ ${styleName} ${
+                                language === 'uz'
+                                  ? 'butun uyga qo‘llandi!'
+                                  : 'применен ко всему дому!'
+                              }`
+                            );
+                            setTimeout(() => setFeedbackMsg(null), 3000);
+                          }}
+                          className={`p-2 rounded-xl border text-left transition flex flex-col justify-between group cursor-pointer ${
+                            isActive
+                              ? 'border-amber-500/70 bg-amber-500/12 shadow-xs'
+                              : 'border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 hover:border-amber-500/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <div className="flex items-center -space-x-1">
+                              {style.swatches.map((hex, i) => (
+                                <span
+                                  key={i}
+                                  className="w-3.5 h-3.5 rounded-full border border-white dark:border-slate-800 shadow-xs"
+                                  style={{ backgroundColor: hex }}
+                                />
+                              ))}
+                            </div>
+                            {isActive && <Check className="w-3 h-3 text-amber-500 shrink-0" />}
+                          </div>
+                          <div>
+                            <span className="text-[11px] font-bold text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400 block line-clamp-1">
+                              {styleName}
+                            </span>
+                            <span className="text-[9px] text-slate-500 dark:text-slate-400 line-clamp-1">
+                              {styleDesc}
+                            </span>
+                          </div>
+                        </button>
                       );
-                      setTimeout(() => setFeedbackMsg(null), 3500);
-                    }}
-                    className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 hover:border-amber-500/50 hover:bg-amber-500/5 text-left transition flex flex-col justify-between group cursor-pointer shadow-xs"
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                      <div className="flex items-center -space-x-1.5">
-                        <div
-                          className="w-4 h-4 rounded-full border border-white dark:border-slate-800 shadow-xs"
-                          style={{ backgroundColor: preset.wallColor }}
-                          title="Wall"
-                        />
-                        <div
-                          className="w-4 h-4 rounded-full border border-white dark:border-slate-800 shadow-xs"
-                          style={{ backgroundColor: preset.floorColor }}
-                          title="Floor"
-                        />
-                      </div>
-                      <span className="text-[10px] font-mono text-slate-400">
-                        {preset.timeLabel}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-amber-600 dark:group-hover:text-amber-400 block line-clamp-1">
-                        {preset.title}
-                      </span>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                        {preset.desc}
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {isThemeGalleryOpen && themeGalleryTab === 'palettes' && (
+                /* 12 Visual 5-Color Scheme Palettes */
+                <div className="grid grid-cols-1 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
+                  {COLOR_PALETTES.map((pal) => {
+                    const isActive = !pal.isSurprise && activePaletteId === pal.id;
+                    const palName = language === 'ru' ? pal.nameRu : pal.nameUz;
+                    return (
+                      <button
+                        key={pal.id}
+                        type="button"
+                        onClick={() => {
+                          const applied = applyDesignTheme({ paletteId: pal.id });
+                          const resolvedPal = getColorPaletteById(applied.appliedPaletteId);
+                          const resolvedName =
+                            language === 'ru' ? resolvedPal.nameRu : resolvedPal.nameUz;
+                          setFeedbackMsg(
+                            `✓ ${resolvedName} ${
+                              language === 'uz' ? 'palitrasi qo‘llandi!' : 'палитра применена!'
+                            }`
+                          );
+                          setTimeout(() => setFeedbackMsg(null), 3000);
+                        }}
+                        className={`p-2 rounded-xl border text-left transition flex flex-col gap-1.5 cursor-pointer ${
+                          isActive
+                            ? 'border-cyan-500/70 bg-cyan-500/12 shadow-xs'
+                            : 'border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 hover:border-cyan-500/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 truncate">
+                            {pal.isSurprise && <Shuffle className="w-3 h-3 text-amber-500 shrink-0" />}
+                            <span className="truncate">{palName}</span>
+                          </span>
+                          {/* Mini Room Preview Swatch Badge */}
+                          <span
+                            className="w-4 h-4 rounded-md border border-slate-300 dark:border-slate-700 shrink-0"
+                            style={{
+                              background: `linear-gradient(135deg, ${pal.colors[0]} 50%, ${pal.colors[2]} 50%)`,
+                            }}
+                          />
+                        </div>
+                        {/* 5-Segment Visual Color Bar */}
+                        <div className="h-2.5 w-full rounded-md overflow-hidden flex border border-black/10 dark:border-white/10">
+                          {pal.colors.map((hex, idx) => (
+                            <span
+                              key={idx}
+                              className="flex-1 h-full"
+                              style={{ backgroundColor: hex }}
+                              title={hex}
+                            />
+                          ))}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Target Inspector Card */}

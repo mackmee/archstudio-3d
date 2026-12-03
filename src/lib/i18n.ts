@@ -248,6 +248,23 @@ export const translations = {
     floorSwatchTile: 'Kafel / Plitka',
     floorSwatchCarpet: 'Yumshoq Gilam',
 
+    // Stage 11: Sample Blueprints, 12 Design Styles, 5-Color Palettes & 3D Top-Down Plan Render
+    trySamplesTitle: 'Tayyor namunalar bilan sinash',
+    trySamplesSubtitle: '1-bosishda tayyor xonadon chizmasini yuklab 2D → 3D → AI Render sinab ko‘ring',
+    stylesTabLabel: '12 Uslub',
+    palettesTabLabel: '12 Palitra',
+    filterAll: 'Barchasi',
+    filterBathroom: 'Hammom',
+    topdownRenderBtn: '3D Top-Down Plan Render',
+    topdownRenderTooltip: '2D chizmani soyali va teksturali 3D yuqoridan ko‘rinishdagi taqdimot rejasiga aylantirish (AI)',
+    renderModeInterior3D: 'Ichki 3D Ko‘rinish',
+    renderModeTopdownPlan: '3D Top-Down Plan',
+    topdownBeforeLabel: '2D Chizma (Oldin)',
+    topdownAfterLabel: '3D Top-Down Plan (Keyin)',
+    photorealPaletteLabel: 'Rang palitrasi:',
+    topdownLoadingTitle: '3D Top-Down arxitektura taqdimot rejasi tayyorlanmoqda…',
+    topdownLoadingSub: 'Devorlar, pol teksturalari, mebellar va real soyalar chizilmoqda (10–25 soniya)',
+
     // 3D Design Sidebar
     tabMaterials: 'Materiallar',
     tabFurniture: 'Mebel & Jihoz',
@@ -700,6 +717,23 @@ export const translations = {
     floorSwatchMarble: 'Мрамор',
     floorSwatchTile: 'Плитка',
     floorSwatchCarpet: 'Мягкий Ковер',
+
+    // Stage 11: Sample Blueprints, 12 Design Styles, 5-Color Palettes & 3D Top-Down Plan Render
+    trySamplesTitle: 'Попробовать готовые примеры',
+    trySamplesSubtitle: 'Откройте готовый план в 1 клик и протестируйте 2D → 3D → AI Рендер',
+    stylesTabLabel: '12 Стилей',
+    palettesTabLabel: '12 Палитр',
+    filterAll: 'Все',
+    filterBathroom: 'Ванная',
+    topdownRenderBtn: '3D Top-Down План Рендер',
+    topdownRenderTooltip: 'Превратить 2D чертеж в объемный 3D план сверху с текстурами и тенями (AI)',
+    renderModeInterior3D: '3D Интерьер',
+    renderModeTopdownPlan: '3D Top-Down План',
+    topdownBeforeLabel: '2D Чертеж (До)',
+    topdownAfterLabel: '3D Top-Down План (После)',
+    photorealPaletteLabel: 'Палитра цветов:',
+    topdownLoadingTitle: 'Генерация 3D Top-Down архитектурного плана…',
+    topdownLoadingSub: 'Проработка стен, текстур пола, мебели и мягких теней (10–25 секунд)',
 
     // 3D Design Sidebar
     tabMaterials: 'Материалы',

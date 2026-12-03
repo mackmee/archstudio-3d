@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import dns from 'node:dns';
 import https from 'node:https';
 import { URL } from 'node:url';
+import { getDesignStyleById } from '@/data/designThemes';
 
 // Prioritize IPv4 resolution to prevent macOS IPv6 fetch / undici network drops
 try {
@@ -154,19 +155,8 @@ function fetchBinaryHttps(
   });
 }
 
-type StylePresetKey = 'warm_minimalism' | 'dubai_luxury' | 'scandi_bright' | 'modern_loft';
 type LightingMoodKey = 'day' | 'sunset' | 'night';
-
-const STYLE_DIRECTIONS: Record<StylePresetKey, string> = {
-  warm_minimalism:
-    'Warm Minimalism (Architectural Digest luxury residential style): soft warm cream/greige limewash plaster walls, natural brushed light Scandinavian oak wide-plank parquet flooring with realistic wood grain reflections, tactile ivory bouclé and oatmeal linen upholstery, warm travertine stone surfaces, subtle matte walnut accents, minimalist sculptural ceramics, and serene organic elegance.',
-  dubai_luxury:
-    'Dubai Ultra-Luxury Contemporary Classic: honed Roman travertine and polished Calacatta marble floors with crisp realistic reflections, subtle fluted walnut wood-slat and Venetian plaster accent walls, brushed champagne-gold/brass trim details, plush ivory and taupe velvet/bouclé seating, designer architectural halo chandeliers, and opulent 5-star penthouse refinement.',
-  scandi_bright:
-    'Scandi Bright Nordic Minimalism: crisp alabaster matte white walls, pale natural birch and light oak flooring, airy bright sheer white linen curtains softly diffusing daylight, tactile cream woven wool rugs, light oak furniture with soft rounded edges, lush green indoor Monstera/olive plants, and effortless sunlit Scandinavian clarity.',
-  modern_loft:
-    'Modern Dark Architectural Loft: refined architectural warm grey microcement/plaster and subtle textured brick accent surfaces, rich smoked dark walnut herringbone parquet flooring, charcoal matte architectural trim, cognac leather and charcoal bouclé upholstery, dramatic museum-grade warm accent pools of light, and moody contemporary sophistication.',
-};
+type RenderModeKey = 'interior-3d' | 'topdown-plan';
 
 const LIGHTING_DIRECTIONS: Record<LightingMoodKey, string> = {
   day:
@@ -177,13 +167,6 @@ const LIGHTING_DIRECTIONS: Record<LightingMoodKey, string> = {
     'Cozy luxury evening/night ambiance: deep twilight midnight-blue sky and subtly illuminated outdoor garden visible through the windows, while the interior glows warmly with 3000K recessed ceiling LED coves, modern architectural warm halo chandeliers, glowing bedside/floor lamps, and rich inviting shadow contrast.',
 };
 
-const STYLE_SHORT_TAGS: Record<StylePresetKey, string> = {
-  warm_minimalism: 'warm minimalism, cream limewash walls, light oak parquet, ivory boucle furniture, travertine',
-  dubai_luxury: 'Dubai ultra-luxury interior, Roman travertine marble floor, walnut fluted slats, brushed brass trim, warm gold glow',
-  scandi_bright: 'bright Scandinavian interior, crisp matte white walls, pale oak wood floor, sheer linen curtains, airy plants',
-  modern_loft: 'modern dark luxury loft, architectural grey plaster, smoked dark walnut herringbone parquet, warm accent lighting',
-};
-
 const LIGHTING_SHORT_TAGS: Record<LightingMoodKey, string> = {
   day: 'crisp bright midday sunlight through windows, blue sky and garden outside, soft natural shadows',
   sunset: 'warm golden hour amber sunset light beams through windows, glowing 3000K recessed ceiling LED coves',
@@ -191,12 +174,44 @@ const LIGHTING_SHORT_TAGS: Record<LightingMoodKey, string> = {
 };
 
 function buildArchVizPrompt(
-  stylePreset: StylePresetKey,
+  stylePreset: string,
   lightingMood: LightingMoodKey,
+  renderMode: RenderModeKey,
+  colorPalette?: string[],
   roomName?: string
 ): string {
-  const styleDesc = STYLE_DIRECTIONS[stylePreset] || STYLE_DIRECTIONS.warm_minimalism;
+  const styleObj = getDesignStyleById(stylePreset);
+  const styleDesc = styleObj.aiPromptDetail;
   const lightingDesc = LIGHTING_DIRECTIONS[lightingMood] || LIGHTING_DIRECTIONS.sunset;
+  const paletteLine =
+    Array.isArray(colorPalette) && colorPalette.length > 0
+      ? `COLOR PALETTE HARMONY (STRICTLY USE THESE 5 HEX TONES): ${colorPalette.join(', ')} — apply the lightest tones to walls/rugs/linens, mid-tones to wood/stone floors and upholstery, and deepest tones to accent pillows, frames, and architectural trim.`
+      : '';
+
+  if (renderMode === 'topdown-plan') {
+    return `You are a master architectural visualization studio specializing in luxury real-estate 3D Top-Down Textured Presentation Floorplans (V-Ray / Corona architectural plan renders).
+
+TASK:
+Transform the attached 2D CAD floorplan into a photorealistic, richly textured, softly shadowed 3D Top-Down Architectural Presentation Plan (straight-down 90° orthographic bird's-eye cutaway view).
+
+STRICT 100% FLOORPLAN STRUCTURE LOCK (NON-NEGOTIABLE):
+1. Preserve 100% of the exact wall layout, exterior perimeter shape, interior partition geometry, room proportions, and spatial coordinates from the input 2D plan.
+2. Keep EVERY door opening, door swing arc/direction, and window opening in its EXACT original location.
+3. Preserve the clean, legible room labels and m² area callouts in their exact room centers so buyers can easily read each room name and size.
+4. Keep the camera strictly straight-down orthographic top-down (90° overhead architectural plan view) centered on a clean studio white/off-white architectural presentation sheet.
+
+INTERIOR DESIGN STYLE:
+${styleDesc}
+
+${paletteLine}
+
+LIGHTING & 3D EXTRUSION DETAILS:
+${lightingDesc}
+- Extrude crisp, realistic 3D wall thickness topped with dark architectural charcoal wall-caps, casting soft, realistic directional ambient-occlusion shadows across the floors and corners.
+- Furnish every labeled room richly and realistically from a top-down perspective (matching any existing furniture blocks): plush bouclé sofas, woven area rugs, marble/walnut coffee tables, layered luxury beds with pillows & folded throws, dining table with curved chairs, handleless kitchen countertops with sink & stove, sleek freestanding bathtub/vanity/toilet in bathrooms, and lush indoor potted plants.
+- Render photorealistic flooring materials (wide-plank oak parquet / honed Roman travertine / Carrara marble tiles) with subtle natural sheen and crisp room transitions.`;
+  }
+
   const roomContext = roomName
     ? `This interior view shows the "${roomName}" room.`
     : 'This image shows an architectural 3D interior / dollhouse view of a residence.';
@@ -218,6 +233,8 @@ ${roomContext}
 
 INTERIOR DESIGN STYLE:
 ${styleDesc}
+
+${paletteLine}
 
 LIGHTING & ATMOSPHERE:
 ${lightingDesc}
@@ -272,12 +289,16 @@ export async function POST(req: NextRequest) {
       imageBase64,
       stylePreset = 'warm_minimalism',
       lightingMood = 'sunset',
+      renderMode = 'interior-3d',
+      colorPalette = [],
       roomName = '',
       language = 'uz',
     } = body as {
       imageBase64?: string;
-      stylePreset?: StylePresetKey;
+      stylePreset?: string;
       lightingMood?: LightingMoodKey;
+      renderMode?: RenderModeKey;
+      colorPalette?: string[];
       roomName?: string;
       language?: 'uz' | 'ru';
     };
@@ -294,7 +315,14 @@ export async function POST(req: NextRequest) {
     const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
     const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
 
-    const promptText = buildArchVizPrompt(stylePreset, lightingMood, roomName);
+    const styleObj = getDesignStyleById(stylePreset);
+    const promptText = buildArchVizPrompt(
+      stylePreset,
+      lightingMood,
+      renderMode,
+      colorPalette,
+      roomName
+    );
 
     // Active 2026 Gemini native image-capable models in priority order
     const candidateModels = [
@@ -459,13 +487,28 @@ export async function POST(req: NextRequest) {
         '[Gemini Photoreal Render] Native image models unavailable. Activating 2-Step Free-Tier Fallback (Gemini Vision + Flux)...'
       );
 
-      // Step A: Describe exact 3D room layout & camera angle with free-tier Gemini Vision
-      const visionPrompt = `Analyze this 3D architectural screenshot and write ONE concise, ultra-specific photorealistic V-Ray / Corona architectural photography prompt in English (60 to 85 words max, single paragraph, no quotes, no markdown).
+      // Step A: Describe exact layout & camera angle with free-tier Gemini Vision
+      const paletteHint =
+        Array.isArray(colorPalette) && colorPalette.length > 0
+          ? `color palette tones ${colorPalette.join(', ')}`
+          : '';
+
+      const visionPrompt =
+        renderMode === 'topdown-plan'
+          ? `Analyze this 2D architectural floorplan and write ONE concise, ultra-specific 3D Top-Down Textured Presentation Floorplan prompt in English (60 to 85 words max, single paragraph, no quotes, no markdown).
+Strictly describe:
+1. Straight-down 90-degree orthographic bird's-eye 3D cutaway floorplan view on clean white architectural studio background.
+2. Exact room count, room arrangement, and relative positions visible in the blueprint (living room, bedrooms, kitchen, bathroom, hallway, terrace).
+3. Extruded 3D dark-capped walls with soft realistic floor shadows, oak parquet and marble floors, plush beds, sofas, rugs, dining set, kitchen cabinets, and bathroom fixtures.
+4. Target style: ${styleObj.aiShortTag}. ${paletteHint}.
+5. Lighting: ${LIGHTING_SHORT_TAGS[lightingMood] || LIGHTING_SHORT_TAGS.day}.
+6. End with: photorealistic V-Ray Corona 3D top-down architectural presentation floorplan, crisp shadows, luxury real-estate brochure quality.`
+          : `Analyze this 3D architectural screenshot and write ONE concise, ultra-specific photorealistic V-Ray / Corona architectural photography prompt in English (60 to 85 words max, single paragraph, no quotes, no markdown).
 Strictly describe:
 1. Exact camera angle (interior eye-level corner view OR elevated 3D architectural cutaway dollhouse view).
 2. Exact room type (${roomName || 'modern residential interior'}), wall layout, doors, and window positions visible in the frame.
 3. Exact furniture pieces and their relative positions visible in the frame (sofa, rug, coffee table, bed, nightstands, dining table, kitchen cabinets, plants, lamps).
-4. Merge seamlessly with this target design style: ${STYLE_SHORT_TAGS[stylePreset] || STYLE_SHORT_TAGS.warm_minimalism}.
+4. Merge seamlessly with this target design style: ${styleObj.aiShortTag}. ${paletteHint}.
 5. Merge with this lighting: ${LIGHTING_SHORT_TAGS[lightingMood] || LIGHTING_SHORT_TAGS.sunset}.
 6. End with: photorealistic V-Ray Corona ArchViz photography, 24mm architectural lens, natural reflections, ultra-detailed fabrics and wood grain, magazine editorial quality.`;
 
@@ -522,11 +565,16 @@ Strictly describe:
 
       // Guarantee a rich prompt even if vision-to-text hit a brief timeout
       if (!fluxPrompt) {
-        fluxPrompt = `Photorealistic V-Ray Corona architectural interior photograph of a luxury ${
-          roomName || 'living room'
-        }, ${STYLE_SHORT_TAGS[stylePreset] || STYLE_SHORT_TAGS.warm_minimalism}, ${
-          LIGHTING_SHORT_TAGS[lightingMood] || LIGHTING_SHORT_TAGS.sunset
-        }, soft flowing linen curtains on windows, tactile woven rug, realistic wood grain and stone reflections, lush indoor plants, 24mm architectural lens, Architectural Digest quality`;
+        fluxPrompt =
+          renderMode === 'topdown-plan'
+            ? `Photorealistic V-Ray Corona 3D top-down orthographic architectural cutaway presentation floorplan of a luxury modern residence on crisp white background, extruded dark-capped walls casting soft realistic shadows, ${styleObj.aiShortTag}, ${paletteHint}, ${
+                LIGHTING_SHORT_TAGS[lightingMood] || LIGHTING_SHORT_TAGS.day
+              }, richly furnished rooms with beds, sofas, area rugs, kitchen counters, and plants, architectural real-estate brochure quality`
+            : `Photorealistic V-Ray Corona architectural interior photograph of a luxury ${
+                roomName || 'living room'
+              }, ${styleObj.aiShortTag}, ${paletteHint}, ${
+                LIGHTING_SHORT_TAGS[lightingMood] || LIGHTING_SHORT_TAGS.sunset
+              }, soft flowing linen curtains on windows, tactile woven rug, realistic wood grain and stone reflections, lush indoor plants, 24mm architectural lens, Architectural Digest quality`;
       }
 
       // Step B: Generate photorealistic image via Pollinations Flux

@@ -7,6 +7,8 @@ import { getTranslation } from '@/lib/i18n';
 import { View2DMode } from '@/types/floorplan';
 import { rectifyAiFloorplan } from '@/lib/wallGeometry';
 import { autoFurnishFloorplan } from '@/lib/autoFurnish';
+import { captureClean2DSnapshot } from '@/lib/export2DPlan';
+import { PhotorealRenderModal } from '@/components/viewer3d/PhotorealRenderModal';
 import {
   Columns2,
   Layers,
@@ -16,6 +18,7 @@ import {
   Sliders,
   Armchair,
   Wand2,
+  LayoutGrid,
 } from 'lucide-react';
 
 export const ViewModeBar: React.FC = () => {
@@ -33,6 +36,18 @@ export const ViewModeBar: React.FC = () => {
 
   const { language } = usePreferencesStore();
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [isTopdownOpen, setIsTopdownOpen] = useState(false);
+  const [topdownSnapshot, setTopdownSnapshot] = useState<string | null>(null);
+  const [topdownSessionId, setTopdownSessionId] = useState(0);
+
+  const handleOpenTopdownRender = () => {
+    if (walls.length < 3) return;
+    const snap = captureClean2DSnapshot({ walls, openings, rooms, furniture });
+    if (!snap) return;
+    setTopdownSnapshot(snap);
+    setTopdownSessionId((prev) => prev + 1);
+    setIsTopdownOpen(true);
+  };
 
   const showFeedback = (msg: string) => {
     setFeedback(msg);
@@ -125,6 +140,7 @@ export const ViewModeBar: React.FC = () => {
   ];
 
   return (
+    <>
     <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 pointer-events-auto">
       {/* 3-Mode Segmented Pill */}
       <div className="flex items-center p-1 rounded-2xl bg-white/95 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200 dark:border-slate-800 shadow-xl shadow-slate-950/10">
@@ -210,11 +226,26 @@ export const ViewModeBar: React.FC = () => {
           type="button"
           onClick={handleAutoFurnish}
           title={getTranslation(language, 'autoFurnishTooltip')}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 backdrop-blur-md border border-emerald-500/40 shadow-xl text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition-all group"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 backdrop-blur-md border border-emerald-500/40 shadow-xl text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition-all group cursor-pointer"
         >
           <Armchair className="w-3.5 h-3.5 text-emerald-500 group-hover:scale-110 transition-transform" />
           <span className="hidden sm:inline">
             {getTranslation(language, 'autoFurnishBtn')}
+          </span>
+        </button>
+      )}
+
+      {/* Stage 11: 1-Click 3D Top-Down Plan Render (AI) */}
+      {walls.length >= 3 && (
+        <button
+          type="button"
+          onClick={handleOpenTopdownRender}
+          title={getTranslation(language, 'topdownRenderTooltip')}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-white shadow-xl shadow-orange-500/25 border border-white/20 text-xs font-bold transition-all group cursor-pointer"
+        >
+          <LayoutGrid className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
+          <span className="hidden lg:inline">
+            {getTranslation(language, 'topdownRenderBtn')}
           </span>
         </button>
       )}
@@ -227,5 +258,18 @@ export const ViewModeBar: React.FC = () => {
         </div>
       )}
     </div>
+
+    {/* 3D Top-Down Plan Render Modal (Sibling of transformed toolbar so fixed inset-0 fills screen) */}
+    {isTopdownOpen && topdownSnapshot && (
+      <PhotorealRenderModal
+        key={topdownSessionId}
+        isOpen={isTopdownOpen}
+        onClose={() => setIsTopdownOpen(false)}
+        beforeImage={topdownSnapshot}
+        initialLightingMood="day"
+        initialRenderMode="topdown-plan"
+      />
+    )}
+    </>
   );
 };

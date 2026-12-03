@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { usePreferencesStore } from '@/store/usePreferencesStore';
 import { getTranslation } from '@/lib/i18n';
 import { AIScanPreviewModal, AIScanResultData } from '@/components/editor2d/AIScanPreviewModal';
 import { compressBlueprintImage } from '@/lib/imageCompression';
 import { generateHouseVariants, GeneratedFloorplanVariant } from '@/lib/floorplanGenerator';
+import { getSampleFloorplans, SampleFloorplanPreset } from '@/data/sampleFloorplans';
 import { HouseVariantsGalleryModal } from './HouseVariantsGalleryModal';
 import {
   UploadCloud,
@@ -38,11 +39,24 @@ export const ProjectSetupView: React.FC = () => {
     setProjectMetadata,
     setCeilingHeight,
     setBackgroundImage,
-    loadSamplePlan,
+    loadGeneratedVariant,
     setCurrentMode,
   } = useFloorplanStore();
 
   const { language } = usePreferencesStore();
+  const sampleBlueprints = useMemo(() => getSampleFloorplans(language), [language]);
+
+  const handleLoadSampleBlueprint = (sample: SampleFloorplanPreset) => {
+    loadGeneratedVariant({
+      title: language === 'ru' ? sample.titleRu : sample.titleUz,
+      totalAreaSqm: sample.totalAreaSqm,
+      roomCounts: sample.roomCounts,
+      walls: sample.walls,
+      openings: sample.openings,
+      rooms: sample.rooms,
+      furniture: sample.furniture,
+    });
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -652,26 +666,86 @@ export const ProjectSetupView: React.FC = () => {
               )}
             </div>
 
-            {/* Quick Demo Plan Alternative */}
-            <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <span className="text-xs font-semibold text-slate-800 dark:text-slate-300 block">
-                  {getTranslation(language, 'noBlueprintPrompt')}
-                </span>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {getTranslation(language, 'noBlueprintSub')}
-                </span>
+            {/* "Try with Sample Blueprints" 4-Card Visual Strip */}
+            <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800/80 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    <span>{getTranslation(language, 'trySamplesTitle')}</span>
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {getTranslation(language, 'trySamplesSubtitle')}
+                  </span>
+                </div>
               </div>
-              <button
-                onClick={() => {
-                  loadSamplePlan();
-                  setCurrentMode('2d');
-                }}
-                className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-amber-500/20 to-orange-500/20 hover:from-amber-500/30 hover:to-orange-500/30 text-amber-800 dark:text-amber-300 border border-amber-500/40 transition shadow-xs cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
-                <span>{getTranslation(language, 'loadSampleApartment')}</span>
-              </button>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {sampleBlueprints.map((sample) => {
+                  const pad = 0.7;
+                  const vbW = sample.width + pad * 2;
+                  const vbH = sample.depth + pad * 2;
+                  return (
+                    <button
+                      key={sample.id}
+                      type="button"
+                      onClick={() => handleLoadSampleBlueprint(sample)}
+                      className="group rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 hover:border-cyan-500/60 hover:bg-cyan-50/40 dark:hover:bg-cyan-950/20 p-2 text-left transition shadow-xs hover:shadow-md flex flex-col justify-between gap-1.5 cursor-pointer"
+                    >
+                      {/* Mini SVG Blueprint Preview */}
+                      <div className="w-full aspect-[4/3] rounded-lg bg-slate-100/80 dark:bg-slate-950/80 border border-slate-200/70 dark:border-slate-800/80 flex items-center justify-center p-1 overflow-hidden">
+                        <svg
+                          viewBox={`${-pad} ${-pad} ${vbW} ${vbH}`}
+                          className="w-full h-full"
+                        >
+                          {sample.walls.map((wl) => (
+                            <line
+                              key={wl.id}
+                              x1={wl.start.x}
+                              y1={wl.start.y}
+                              x2={wl.end.x}
+                              y2={wl.end.y}
+                              strokeLinecap="round"
+                              strokeWidth={wl.thickness > 0.2 ? 0.34 : 0.2}
+                              className={
+                                wl.thickness > 0.2
+                                  ? 'stroke-slate-800 dark:stroke-cyan-400'
+                                  : 'stroke-slate-400 dark:stroke-slate-500'
+                              }
+                            />
+                          ))}
+                          {sample.openings.map((o) => {
+                            const wall = sample.walls.find((wl) => wl.id === o.wallId);
+                            if (!wall) return null;
+                            const ox = wall.start.x + (wall.end.x - wall.start.x) * o.positionRatio;
+                            const oy = wall.start.y + (wall.end.y - wall.start.y) * o.positionRatio;
+                            return (
+                              <circle
+                                key={o.id}
+                                cx={ox}
+                                cy={oy}
+                                r={o.type === 'door' ? 0.3 : 0.26}
+                                className={
+                                  o.type === 'door' ? 'fill-amber-500/90' : 'fill-sky-400/90'
+                                }
+                              />
+                            );
+                          })}
+                        </svg>
+                      </div>
+
+                      <div>
+                        <span className="block text-[11px] font-bold text-slate-900 dark:text-white group-hover:text-cyan-600 dark:group-hover:text-cyan-400 line-clamp-1">
+                          {language === 'ru' ? sample.titleRu : sample.titleUz}
+                        </span>
+                        <span className="inline-block mt-0.5 text-[10px] font-mono font-semibold text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 px-1.5 py-0.2 rounded">
+                          {language === 'ru' ? sample.badgeRu : sample.badgeUz}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

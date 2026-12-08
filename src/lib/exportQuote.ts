@@ -1,4 +1,6 @@
 import { EstimateSummary } from './estimator';
+import { RevitSrnTakeoffResult } from './revitSrnEngine';
+import { ShnqAuditReport } from './shnqValidator';
 import { Currency, Language } from '@/store/usePreferencesStore';
 import { formatPrice } from './currency';
 import { materialNames, furnitureNames } from './i18n';
@@ -179,4 +181,150 @@ export function exportEstimateToCsv(
  */
 export function printEstimateReport(): void {
   window.print();
+}
+
+/**
+ * Exports the full Revit BIM + SRN 4.02.xx Material Takeoff Schedule + SHNQ 2.08.01-24 Compliance Report
+ * as Smeta_Revit_SRN.csv with UTF-8 BOM so Excel opens Uzbek & Russian Cyrillic cleanly.
+ */
+export function exportRevitSrnToCsv(
+  takeoff: RevitSrnTakeoffResult,
+  shnqReport: ShnqAuditReport,
+  projectName = 'ArchStudio Project',
+  currency: Currency = 'UZS',
+  language: Language = 'uz',
+  rate = 12800
+): void {
+  const isRu = language === 'ru';
+  const rows: string[][] = [];
+  const currLabel = currency === 'USD' ? 'USD ($)' : isRu ? 'UZS (сум)' : 'UZS (so‘m)';
+  const csvEsc = (val: string | number) => `"${String(val).replace(/"/g, '""')}"`;
+
+  rows.push([
+    csvEsc(
+      isRu
+        ? 'ARCHSTUDIO 3D — REVIT BIM ВЕДОМОСТЬ МАТЕРИАЛОВ (SRN 4.02.xx) И ЭКСПЕРТИЗА SHNQ 2.08.01-24'
+        : 'ARCHSTUDIO 3D — REVIT BIM MATERIALLAR SMETASI (SRN 4.02.xx) VA SHNQ 2.08.01-24 EKSPERTIZASI'
+    ),
+  ]);
+  rows.push([csvEsc(isRu ? 'Проект' : 'Loyiha'), csvEsc(projectName)]);
+  rows.push([csvEsc(isRu ? 'Дата' : 'Sana'), csvEsc(new Date().toLocaleDateString())]);
+  rows.push([
+    csvEsc(isRu ? 'Система стен' : 'Devor tizimi'),
+    csvEsc(
+      takeoff.wallSystem === 'brick_380'
+        ? isRu
+          ? 'Кирпич 380мм / 120мм (SRN 4.02.08)'
+          : 'Pishgan g‘isht 380mm / 120mm (SRN 4.02.08)'
+        : isRu
+        ? 'Газоблок D500 300мм / 150мм (SRN 4.02.08)'
+        : 'Gazoblok D500 300mm / 150mm (SRN 4.02.08)'
+    ),
+  ]);
+  rows.push([
+    csvEsc(isRu ? 'Объем строительства' : 'Qurilish ko‘lami'),
+    csvEsc(
+      takeoff.constructionScope === 'full_build'
+        ? isRu
+          ? 'Полное строительство дома'
+          : 'To‘liq uy qurilishi'
+        : isRu
+        ? 'Только отделка / ремонт'
+        : 'Faqat ta’mir (Remont)'
+    ),
+  ]);
+  rows.push([csvEsc(isRu ? 'Валюта' : 'Valyuta'), csvEsc(currLabel)]);
+  rows.push([
+    csvEsc('SHNQ 2.08.01-24 Ball'),
+    csvEsc(
+      `${shnqReport.score}% (${shnqReport.passedCount}/${shnqReport.totalCount} ${
+        isRu ? 'пройдено' : 'muvofiq'
+      })`
+    ),
+  ]);
+  rows.push([]);
+
+  // Table Headers
+  rows.push([
+    csvEsc(isRu ? 'Код SRN' : 'SRN Kodi'),
+    csvEsc(isRu ? 'Сборка Revit / Элемент' : 'Revit Element / Qatlam'),
+    csvEsc(isRu ? 'Спецификация слоя' : 'Qatlam tafsiloti'),
+    csvEsc(isRu ? 'Чистое кол-во' : 'Sof miqdor'),
+    csvEsc(isRu ? 'Запас %' : 'Isrof %'),
+    csvEsc(isRu ? 'Итого кол-во' : 'Jami miqdor'),
+    csvEsc(isRu ? 'Ед. изм.' : 'Birlik'),
+    csvEsc(`${isRu ? 'Цена за ед.' : 'Birlik narxi'} (${currLabel})`),
+    csvEsc(`${isRu ? 'Сумма' : 'Jami summa'} (${currLabel})`),
+  ]);
+
+  for (const assembly of takeoff.assemblies) {
+    if (!assembly.includedInScope && assembly.items.length === 0) continue;
+    rows.push([]);
+    rows.push([
+      csvEsc(assembly.srnRef),
+      csvEsc(isRu ? assembly.titleRu : assembly.titleUz),
+      csvEsc(isRu ? assembly.subtitleRu : assembly.subtitleUz),
+      '',
+      '',
+      '',
+      '',
+      csvEsc(isRu ? 'Подытог:' : 'Bo‘lim jami:'),
+      csvEsc(formatPrice(assembly.subtotalUsd, currency, language, rate)),
+    ]);
+
+    for (const item of assembly.items) {
+      rows.push([
+        csvEsc(item.srnCode),
+        csvEsc(isRu ? item.nameRu : item.nameUz),
+        csvEsc(isRu ? item.layerDetailRu : item.layerDetailUz),
+        csvEsc(item.netQty),
+        csvEsc(`${item.wastePct}%`),
+        csvEsc(item.grossQty),
+        csvEsc(isRu ? item.unitRu : item.unitUz),
+        csvEsc(formatPrice(item.unitPriceUsd, currency, language, rate)),
+        csvEsc(formatPrice(item.totalCostUsd, currency, language, rate)),
+      ]);
+    }
+  }
+
+  rows.push([]);
+  rows.push([
+    csvEsc('TOTAL'),
+    csvEsc(isRu ? 'ИТОГОВЫЙ БЮДЖЕТ (REVIT BIM + SRN 4.02)' : 'UMUMIY SMETA (REVIT BIM + SRN 4.02)'),
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    csvEsc(formatPrice(takeoff.grandTotalUsd, currency, language, rate)),
+  ]);
+
+  // SHNQ Compliance Section
+  rows.push([]);
+  rows.push([
+    csvEsc('SHNQ 2.08.01-24 / 2.01.05-24'),
+    csvEsc(isRu ? 'ОТЧЕТ АРХИТЕКТУРНОЙ ЭКСПЕРТИЗЫ' : 'ARXITEKTURA EKSPERTIZASI HISOBOTI'),
+  ]);
+  for (const ch of shnqReport.checks) {
+    rows.push([
+      csvEsc(ch.clause),
+      csvEsc(isRu ? ch.titleRu : ch.titleUz),
+      csvEsc(ch.status.toUpperCase()),
+      csvEsc(isRu ? ch.measuredRu : ch.measuredUz),
+      csvEsc(isRu ? ch.requiredRu : ch.requiredUz),
+      csvEsc((isRu ? ch.recommendationRu : ch.recommendationUz) || 'OK'),
+    ]);
+  }
+
+  const csvContent = '\uFEFF' + rows.map((r) => r.join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', 'Smeta_Revit_SRN.csv');
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }

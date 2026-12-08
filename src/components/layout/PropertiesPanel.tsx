@@ -48,6 +48,8 @@ export const PropertiesPanel: React.FC = () => {
     updateRoom,
     deleteRoom,
     setActiveTool,
+    bimWallSystem,
+    setBimWallSystem,
   } = useFloorplanStore();
 
   const { language } = usePreferencesStore();
@@ -501,6 +503,40 @@ export const PropertiesPanel: React.FC = () => {
               <span className="text-[10px] text-slate-500">
                 Directly feeds 3D wall height extrusion in Stage 2.
               </span>
+            </div>
+
+            {/* Stage 14: Structural Wall System (SRN 4.02.08) */}
+            <div className="pt-2 border-t border-slate-900 space-y-1.5">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-400">
+                  {getTranslation(language, 'bimWallSystemLabel')}
+                </span>
+                <span className="text-[10px] font-mono text-cyan-400">SRN 4.02.08</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setBimWallSystem('brick_380')}
+                  className={`py-1.5 px-2 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                    bimWallSystem === 'brick_380'
+                      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50'
+                      : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                  }`}
+                >
+                  {getTranslation(language, 'bimWallBrick380')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBimWallSystem('gazoblok_300')}
+                  className={`py-1.5 px-2 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                    bimWallSystem === 'gazoblok_300'
+                      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50'
+                      : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                  }`}
+                >
+                  {getTranslation(language, 'bimWallGazoblok300')}
+                </button>
+              </div>
             </div>
 
             {/* Pixels per Meter */}

@@ -1,0 +1,1138 @@
+import {
+  Wall,
+  Opening,
+  Room,
+  PlacedFurniture,
+  BimWallSystem,
+  BimRoofType,
+  BimConstructionScope,
+} from '@/types/floorplan';
+import { getMaterialById, DEFAULT_WALL_MATERIAL_ID } from '@/data/materials';
+import { getFurnitureCatalogItem } from '@/data/furniture';
+import { distance } from '@/lib/geometry';
+
+export type BimAssemblyGroupId =
+  | 'foundation'
+  | 'masonry'
+  | 'flooring'
+  | 'finishes'
+  | 'openings_roof'
+  | 'furniture';
+
+export interface BimTakeoffLineItem {
+  id: string;
+  srnCode: string;
+  assemblyGroup: BimAssemblyGroupId;
+  nameUz: string;
+  nameRu: string;
+  layerDetailUz: string;
+  layerDetailRu: string;
+  netQty: number;
+  wastePct: number; // e.g., 5 for 5%
+  grossQty: number;
+  unitUz: string;
+  unitRu: string;
+  unitPriceUsd: number;
+  totalCostUsd: number;
+}
+
+export interface BimAssemblyGroup {
+  id: BimAssemblyGroupId;
+  order: number;
+  srnRef: string;
+  titleUz: string;
+  titleRu: string;
+  subtitleUz: string;
+  subtitleRu: string;
+  items: BimTakeoffLineItem[];
+  subtotalUsd: number;
+  includedInScope: boolean;
+}
+
+export interface RevitSrnTakeoffResult {
+  wallSystem: BimWallSystem;
+  roofType: BimRoofType;
+  constructionScope: BimConstructionScope;
+  metrics: {
+    footprintAreaSqm: number;
+    netFloorAreaSqm: number;
+    exteriorWallLengthM: number;
+    interiorWallLengthM: number;
+    exteriorNetWallAreaSqm: number;
+    interiorNetWallAreaSqm: number;
+    totalOpeningsAreaSqm: number;
+    totalMasonryVolumeM3: number;
+    interiorFinishFacesSqm: number;
+    wetRoomAreaSqm: number;
+    netSkirtingLengthM: number;
+    roofSurfaceAreaSqm: number;
+    doorCount: number;
+    windowCount: number;
+    windowAreaSqm: number;
+  };
+  assemblies: BimAssemblyGroup[];
+  structuralSubtotalUsd: number;
+  finishesSubtotalUsd: number;
+  furnitureSubtotalUsd: number;
+  grandTotalUsd: number;
+}
+
+export interface RevitSrnOptions {
+  walls: Wall[];
+  openings: Opening[];
+  rooms: Room[];
+  furniture: PlacedFurniture[];
+  ceilingHeight: number;
+  floorMaterialId: string;
+  ceilingMaterialId: string;
+  wallSystem: BimWallSystem;
+  roofType: BimRoofType;
+  constructionScope: BimConstructionScope;
+  customMaterialPrices?: Record<string, number>;
+  customFurniturePrices?: Record<string, number>;
+}
+
+const WET_ROOM_KEYWORDS = [
+  'hammom',
+  'sanuzel',
+  'hojat',
+  'oshxon',
+  'kitchen',
+  'bath',
+  'wc',
+  'toilet',
+  'ванн',
+  'сануз',
+  'кухн',
+  'туалет',
+];
+
+export function isWetRoomName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return WET_ROOM_KEYWORDS.some((kw) => lower.includes(kw));
+}
+
+/**
+ * Classifies each wall as Exterior Load-Bearing vs Interior Partition.
+ * Uses explicit thickness (>= 0.20m), window presence, or outer perimeter envelope heuristics.
+ */
+export function classifyExteriorWalls(
+  walls: Wall[],
+  openings: Opening[] = []
+): Set<string> {
+  const exteriorIds = new Set<string>();
+  if (walls.length === 0) return exteriorIds;
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const w of walls) {
+    minX = Math.min(minX, w.start.x, w.end.x);
+    maxX = Math.max(maxX, w.start.x, w.end.x);
+    minY = Math.min(minY, w.start.y, w.end.y);
+    maxY = Math.max(maxY, w.start.y, w.end.y);
+  }
+
+  const windowWallIds = new Set(
+    openings.filter((o) => o.type === 'window').map((o) => o.wallId)
+  );
+  const tol = 0.25;
+
+  for (const w of walls) {
+    const isThick = w.thickness >= 0.2;
+    const hasWindow = windowWallIds.has(w.id);
+
+    const onMinX = Math.abs(w.start.x - minX) < tol && Math.abs(w.end.x - minX) < tol;
+    const onMaxX = Math.abs(w.start.x - maxX) < tol && Math.abs(w.end.x - maxX) < tol;
+    const onMinY = Math.abs(w.start.y - minY) < tol && Math.abs(w.end.y - minY) < tol;
+    const onMaxY = Math.abs(w.start.y - maxY) < tol && Math.abs(w.end.y - maxY) < tol;
+
+    if (isThick || hasWindow || onMinX || onMaxX || onMinY || onMaxY) {
+      exteriorIds.add(w.id);
+    }
+  }
+
+  return exteriorIds;
+}
+
+function roundQty(val: number, decimals = 2): number {
+  const p = Math.pow(10, decimals);
+  return Math.round(val * p) / p;
+}
+
+/**
+ * Deterministic Autodesk Revit-style Compound Layer BIM Material Takeoff
+ * calibrated to Uzbekistan SRN 4.02.xx consumption norms.
+ */
+export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeoffResult {
+  const {
+    walls,
+    openings,
+    rooms,
+    furniture,
+    ceilingHeight,
+    floorMaterialId,
+    ceilingMaterialId,
+    wallSystem,
+    roofType,
+    constructionScope,
+    customMaterialPrices = {},
+    customFurniturePrices = {},
+  } = options;
+
+  const isFullBuild = constructionScope === 'full_build';
+  const exteriorWallIds = classifyExteriorWalls(walls, openings);
+
+  // Structural wall nominal thicknesses per SRN 4.02.08 selection
+  const extNominalThickness = wallSystem === 'brick_380' ? 0.38 : 0.3;
+  const intNominalThickness = wallSystem === 'brick_380' ? 0.12 : 0.15;
+
+  let exteriorWallLengthM = 0;
+  let interiorWallLengthM = 0;
+  let exteriorNetWallAreaSqm = 0;
+  let interiorNetWallAreaSqm = 0;
+  let totalOpeningsAreaSqm = 0;
+  let interiorFinishFacesSqm = 0;
+
+  // Track finish area per user-selected 3D wall material ID
+  const wallFinishAreaByMat: Record<string, number> = {};
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (const w of walls) {
+    minX = Math.min(minX, w.start.x, w.end.x);
+    maxX = Math.max(maxX, w.start.x, w.end.x);
+    minY = Math.min(minY, w.start.y, w.end.y);
+    maxY = Math.max(maxY, w.start.y, w.end.y);
+
+    const len = distance(w.start, w.end);
+    const grossArea = len * ceilingHeight;
+    const wallOps = openings.filter((o) => o.wallId === w.id);
+    const opsArea = wallOps.reduce((sum, op) => sum + op.width * op.height, 0);
+    const netArea = Math.max(0, grossArea - opsArea);
+
+    totalOpeningsAreaSqm += opsArea;
+
+    const isExt = exteriorWallIds.has(w.id);
+    if (isExt) {
+      exteriorWallLengthM += len;
+      exteriorNetWallAreaSqm += netArea;
+      // Only interior face of exterior wall receives interior plaster/putty/paint
+      interiorFinishFacesSqm += netArea;
+      const matId = w.materialLeftId || w.materialRightId || DEFAULT_WALL_MATERIAL_ID;
+      wallFinishAreaByMat[matId] = (wallFinishAreaByMat[matId] || 0) + netArea;
+    } else {
+      interiorWallLengthM += len;
+      interiorNetWallAreaSqm += netArea;
+      // Both sides of interior partition walls receive interior finishes
+      interiorFinishFacesSqm += netArea * 2;
+      const matL = w.materialLeftId || DEFAULT_WALL_MATERIAL_ID;
+      const matR = w.materialRightId || DEFAULT_WALL_MATERIAL_ID;
+      wallFinishAreaByMat[matL] = (wallFinishAreaByMat[matL] || 0) + netArea;
+      wallFinishAreaByMat[matR] = (wallFinishAreaByMat[matR] || 0) + netArea;
+    }
+  }
+
+  // Footprint & interior floor area
+  const bboxW = walls.length > 0 ? Math.max(0, maxX - minX) : 0;
+  const bboxD = walls.length > 0 ? Math.max(0, maxY - minY) : 0;
+  const rawFootprint = bboxW * bboxD;
+  // Estimate structural footprint & net floor area (deducting wall footprint)
+  const wallFootprintDeduction =
+    exteriorWallLengthM * extNominalThickness + interiorWallLengthM * intNominalThickness;
+  const footprintAreaSqm = roundQty(rawFootprint, 1);
+  const netFloorAreaSqm = roundQty(
+    Math.max(rawFootprint * 0.72, rawFootprint - wallFootprintDeduction),
+    1
+  );
+
+  // Estimate wet room area ratio (Bathroom / WC / Kitchen)
+  const wetRoomCount = rooms.filter((r) => isWetRoomName(r.name)).length;
+  const wetShare =
+    rooms.length > 0
+      ? Math.min(0.45, (wetRoomCount / rooms.length) * 0.85)
+      : 0.18;
+  const wetRoomAreaSqm = roundQty(netFloorAreaSqm * wetShare, 1);
+
+  // Net skirting (plintus) perimeter: interior faces minus door widths
+  const doorOpenings = openings.filter((o) => o.type === 'door');
+  const windowOpenings = openings.filter((o) => o.type === 'window');
+  const totalDoorWidths = doorOpenings.reduce((s, d) => s + d.width, 0);
+  const netSkirtingLengthM = roundQty(
+    Math.max(0, exteriorWallLengthM + interiorWallLengthM * 2 - totalDoorWidths * 2),
+    1
+  );
+
+  // Masonry structural volume (m³)
+  const extMasonryVol = exteriorNetWallAreaSqm * extNominalThickness;
+  const intMasonryVol = interiorNetWallAreaSqm * intNominalThickness;
+  const totalMasonryVolumeM3 = roundQty(extMasonryVol + intMasonryVol, 2);
+
+  // Roof surface area (m²): footprint + 0.55m eaves overhang around perimeter, scaled by pitch
+  const eavesFootprint =
+    bboxW > 0 && bboxD > 0 ? (bboxW + 1.1) * (bboxD + 1.1) : 0;
+  const pitchFactor = roofType === 'flat_roof' ? 1.0 : 1.18;
+  const roofSurfaceAreaSqm = roundQty(eavesFootprint * pitchFactor, 1);
+
+  const windowAreaSqm = roundQty(
+    windowOpenings.reduce((s, w) => s + w.width * w.height, 0),
+    2
+  );
+
+  // =========================================================================
+  // ASSEMBLY 1: FOUNDATION & SEISMIC BELT (SRN 4.02.06)
+  // =========================================================================
+  const foundationItems: BimTakeoffLineItem[] = [];
+  if (isFullBuild && walls.length > 0) {
+    // Load-bearing foundation runs under all exterior walls + 40% of interior spine walls
+    const loadBearingLen = exteriorWallLengthM + interiorWallLengthM * 0.4;
+    const foundConcNet = loadBearingLen * 0.4 * 0.8; // 400mm × 800mm strip
+    const foundConcGross = roundQty(foundConcNet * 1.03, 2);
+    foundationItems.push({
+      id: 'srn_found_concrete',
+      srnCode: 'SRN 4.02.06-01',
+      assemblyGroup: 'foundation',
+      nameUz: 'Tasma poydevor betoni B20 (M250)',
+      nameRu: 'Бетон ленточного фундамента B20 (M250)',
+      layerDetailUz: '400×800 mm temir-beton lenta',
+      layerDetailRu: 'Ж/б лента 400×800 мм',
+      netQty: roundQty(foundConcNet, 2),
+      wastePct: 3,
+      grossQty: foundConcGross,
+      unitUz: 'm³',
+      unitRu: 'м³',
+      unitPriceUsd: 72,
+      totalCostUsd: roundQty(foundConcGross * 72, 2),
+    });
+
+    const foundRebarNet = foundConcNet * 65; // 65 kg/m³ A400
+    const foundRebarGross = Math.ceil(foundRebarNet * 1.05);
+    foundationItems.push({
+      id: 'srn_found_rebar',
+      srnCode: 'SRN 4.02.06-02',
+      assemblyGroup: 'foundation',
+      nameUz: 'Poydevor armaturasi A400 (Ø12–Ø14)',
+      nameRu: 'Арматура фундамента A400 (Ø12–Ø14)',
+      layerDetailUz: '65 kg/m³ seysmik karkas',
+      layerDetailRu: '65 кг/м³ сейсмокаркас',
+      netQty: Math.round(foundRebarNet),
+      wastePct: 5,
+      grossQty: foundRebarGross,
+      unitUz: 'kg',
+      unitRu: 'кг',
+      unitPriceUsd: 0.92,
+      totalCostUsd: roundQty(foundRebarGross * 0.92, 2),
+    });
+
+    const foundHydroNet = loadBearingLen * 1.2;
+    const foundHydroGross = roundQty(foundHydroNet * 1.1, 1);
+    foundationItems.push({
+      id: 'srn_found_hydro',
+      srnCode: 'SRN 4.02.06-03',
+      assemblyGroup: 'foundation',
+      nameUz: 'Poydevor gidroizolyatsiyasi (Bitum / Ruberoid)',
+      nameRu: 'Гидроизоляция фундамента (Битум / Рубероид)',
+      layerDetailUz: '2 qatlam gorizontal namlik himoyasi',
+      layerDetailRu: '2 слоя горизонтальной отсечки',
+      netQty: roundQty(foundHydroNet, 1),
+      wastePct: 10,
+      grossQty: foundHydroGross,
+      unitUz: 'm²',
+      unitRu: 'м²',
+      unitPriceUsd: 4.2,
+      totalCostUsd: roundQty(foundHydroGross * 4.2, 2),
+    });
+
+    // Seismic Ring Beam (Seysmopoyas 380×250mm or 300×250mm)
+    const beltConcNet = loadBearingLen * extNominalThickness * 0.25;
+    const beltConcGross = roundQty(beltConcNet * 1.03, 2);
+    foundationItems.push({
+      id: 'srn_seismic_belt_conc',
+      srnCode: 'SRN 4.02.06-04',
+      assemblyGroup: 'foundation',
+      nameUz: `Seysmopoyas betoni B20 (${Math.round(extNominalThickness * 1000)}×250 mm)`,
+      nameRu: `Бетон сейсмопояса B20 (${Math.round(extNominalThickness * 1000)}×250 мм)`,
+      layerDetailUz: '8–9 ball seysmik halqa kamar',
+      layerDetailRu: 'Сейсмический пояс (8–9 баллов)',
+      netQty: roundQty(beltConcNet, 2),
+      wastePct: 3,
+      grossQty: beltConcGross,
+      unitUz: 'm³',
+      unitRu: 'м³',
+      unitPriceUsd: 74,
+      totalCostUsd: roundQty(beltConcGross * 74, 2),
+    });
+
+    const beltRebarNet = beltConcNet * 75;
+    const beltRebarGross = Math.ceil(beltRebarNet * 1.05);
+    foundationItems.push({
+      id: 'srn_seismic_belt_rebar',
+      srnCode: 'SRN 4.02.06-05',
+      assemblyGroup: 'foundation',
+      nameUz: 'Seysmopoyas armaturasi A400 (karkas + xomut)',
+      nameRu: 'Арматура сейсмопояса A400 (каркас + хомуты)',
+      layerDetailUz: '75 kg/m³ uzluksiz burchak bog‘lami',
+      layerDetailRu: '75 кг/м³ непрерывная вязка углов',
+      netQty: Math.round(beltRebarNet),
+      wastePct: 5,
+      grossQty: beltRebarGross,
+      unitUz: 'kg',
+      unitRu: 'кг',
+      unitPriceUsd: 0.92,
+      totalCostUsd: roundQty(beltRebarGross * 0.92, 2),
+    });
+  }
+
+  // =========================================================================
+  // ASSEMBLY 2: EXTERIOR & INTERIOR WALLS (SRN 4.02.08)
+  // =========================================================================
+  const masonryItems: BimTakeoffLineItem[] = [];
+  if (isFullBuild && totalMasonryVolumeM3 > 0) {
+    if (wallSystem === 'brick_380') {
+      const bricksNet = totalMasonryVolumeM3 * 394;
+      const bricksGross = Math.ceil(bricksNet * 1.05);
+      masonryItems.push({
+        id: 'srn_brick_pcs',
+        srnCode: 'SRN 4.02.08-01',
+        assemblyGroup: 'masonry',
+        nameUz: 'Pishgan g‘isht (250×120×65 mm)',
+        nameRu: 'Кирпич жжёный полнотелый (250×120×65 мм)',
+        layerDetailUz: `380mm tashqi / 120mm ichki · ${totalMasonryVolumeM3} m³ · 394 dona/m³`,
+        layerDetailRu: `380мм наруж. / 120мм внутр. · ${totalMasonryVolumeM3} м³ · 394 шт/м³`,
+        netQty: Math.round(bricksNet),
+        wastePct: 5,
+        grossQty: bricksGross,
+        unitUz: 'dona',
+        unitRu: 'шт',
+        unitPriceUsd: 0.125, // ~1 600 UZS/brick
+        totalCostUsd: roundQty(bricksGross * 0.125, 2),
+      });
+
+      const mortarNet = totalMasonryVolumeM3 * 0.24;
+      const mortarGross = roundQty(mortarNet * 1.04, 2);
+      masonryItems.push({
+        id: 'srn_brick_mortar',
+        srnCode: 'SRN 4.02.08-02',
+        assemblyGroup: 'masonry',
+        nameUz: 'Sement-qum qorishmasi M-100 (Kladka)',
+        nameRu: 'Кладочный цементно-песчаный раствор М-100',
+        layerDetailUz: '0.24 m³/m³ g‘isht terish qorishmasi',
+        layerDetailRu: '0.24 м³/м³ кладочный раствор',
+        netQty: roundQty(mortarNet, 2),
+        wastePct: 4,
+        grossQty: mortarGross,
+        unitUz: 'm³',
+        unitRu: 'м³',
+        unitPriceUsd: 46,
+        totalCostUsd: roundQty(mortarGross * 46, 2),
+      });
+
+      const meshNet = totalMasonryVolumeM3 * 1.25;
+      const meshGross = roundQty(meshNet * 1.08, 1);
+      masonryItems.push({
+        id: 'srn_brick_mesh',
+        srnCode: 'SRN 4.02.08-03',
+        assemblyGroup: 'masonry',
+        nameUz: 'Armaturalash kladka to‘ri (Setka Ø4)',
+        nameRu: 'Кладочная арматурная сетка (Ø4)',
+        layerDetailUz: 'Har 4 qator g‘isht orasiga',
+        layerDetailRu: 'Через каждые 4 ряда кладки',
+        netQty: roundQty(meshNet, 1),
+        wastePct: 8,
+        grossQty: meshGross,
+        unitUz: 'm²',
+        unitRu: 'м²',
+        unitPriceUsd: 2.4,
+        totalCostUsd: roundQty(meshGross * 2.4, 2),
+      });
+    } else {
+      const blocksNet = totalMasonryVolumeM3 * 27.8;
+      const blocksGross = Math.ceil(blocksNet * 1.04);
+      masonryItems.push({
+        id: 'srn_gazoblok_pcs',
+        srnCode: 'SRN 4.02.08-11',
+        assemblyGroup: 'masonry',
+        nameUz: 'Gazoblok D500 (600×300×200 mm)',
+        nameRu: 'Газоблок автоклавный D500 (600×300×200 мм)',
+        layerDetailUz: `300mm tashqi / 150mm ichki · ${totalMasonryVolumeM3} m³ · 27.8 dona/m³`,
+        layerDetailRu: `300мм наруж. / 150мм внутр. · ${totalMasonryVolumeM3} м³ · 27.8 шт/м³`,
+        netQty: Math.round(blocksNet),
+        wastePct: 4,
+        grossQty: blocksGross,
+        unitUz: 'dona',
+        unitRu: 'шт',
+        unitPriceUsd: 2.15,
+        totalCostUsd: roundQty(blocksGross * 2.15, 2),
+      });
+
+      const glueKgNet = totalMasonryVolumeM3 * 25;
+      const glueBagsGross = Math.ceil((glueKgNet * 1.05) / 25);
+      masonryItems.push({
+        id: 'srn_gazoblok_glue',
+        srnCode: 'SRN 4.02.08-12',
+        assemblyGroup: 'masonry',
+        nameUz: 'Gazoblok uchun yupqa qatlamli kley (25 kg)',
+        nameRu: 'Клей тонкошовный для газоблока (25 кг)',
+        layerDetailUz: `25 kg/m³ · jami ${Math.round(glueKgNet * 1.05)} kg`,
+        layerDetailRu: `25 кг/м³ · всего ${Math.round(glueKgNet * 1.05)} кг`,
+        netQty: roundQty(glueKgNet / 25, 1),
+        wastePct: 5,
+        grossQty: glueBagsGross,
+        unitUz: 'qop',
+        unitRu: 'меш',
+        unitPriceUsd: 4.5,
+        totalCostUsd: roundQty(glueBagsGross * 4.5, 2),
+      });
+
+      const meshNet = totalMasonryVolumeM3 * 1.1;
+      const meshGross = roundQty(meshNet * 1.06, 1);
+      masonryItems.push({
+        id: 'srn_gazoblok_mesh',
+        srnCode: 'SRN 4.02.08-13',
+        assemblyGroup: 'masonry',
+        nameUz: 'Gazoblok armaturalash lentasi / to‘ri',
+        nameRu: 'Армирующая сетка / полоса для газоблока',
+        layerDetailUz: 'Har 3-qator va deraza osti mustahkamlash',
+        layerDetailRu: 'Каждый 3-й ряд и подоконные зоны',
+        netQty: roundQty(meshNet, 1),
+        wastePct: 6,
+        grossQty: meshGross,
+        unitUz: 'm²',
+        unitRu: 'м²',
+        unitPriceUsd: 2.1,
+        totalCostUsd: roundQty(meshGross * 2.1, 2),
+      });
+    }
+  }
+
+  // =========================================================================
+  // ASSEMBLY 3: FLOOR COMPOUND ASSEMBLY (SRN 4.02.11)
+  // =========================================================================
+  const flooringItems: BimTakeoffLineItem[] = [];
+  if (netFloorAreaSqm > 0) {
+    const screedNet = netFloorAreaSqm * 0.06; // 60mm reinforced screed
+    const screedGross = roundQty(screedNet * 1.05, 2);
+    flooringItems.push({
+      id: 'srn_floor_screed',
+      srnCode: 'SRN 4.02.11-01',
+      assemblyGroup: 'flooring',
+      nameUz: 'Armaturalangan pol styajkasi (60 mm)',
+      nameRu: 'Армированная цементно-песчаная стяжка (60 мм)',
+      layerDetailUz: '0.06 m³/m² · M-150 qum-sement + to‘r',
+      layerDetailRu: '0.06 м³/м² · ЦПС М-150 + сетка',
+      netQty: roundQty(screedNet, 2),
+      wastePct: 5,
+      grossQty: screedGross,
+      unitUz: 'm³',
+      unitRu: 'м³',
+      unitPriceUsd: 54,
+      totalCostUsd: roundQty(screedGross * 54, 2),
+    });
+
+    if (wetRoomAreaSqm > 0) {
+      const hydroNet = wetRoomAreaSqm * 2.2; // 2.2 kg/m²
+      const hydroGross = Math.ceil(hydroNet * 1.08);
+      flooringItems.push({
+        id: 'srn_floor_wet_hydro',
+        srnCode: 'SRN 4.02.11-02',
+        assemblyGroup: 'flooring',
+        nameUz: 'Nam xonalar gidroizolyatsiyasi (Hammom / Oshxona)',
+        nameRu: 'Гидроизоляция влажных зон (Ванная / Кухня)',
+        layerDetailUz: `${wetRoomAreaSqm} m² × 2.2 kg/m² polimer mastika`,
+        layerDetailRu: `${wetRoomAreaSqm} м² × 2.2 кг/м² полимерная мастика`,
+        netQty: roundQty(hydroNet, 1),
+        wastePct: 8,
+        grossQty: hydroGross,
+        unitUz: 'kg',
+        unitRu: 'кг',
+        unitPriceUsd: 3.1,
+        totalCostUsd: roundQty(hydroGross * 3.1, 2),
+      });
+    }
+
+    // Selected 3D floor finish layer
+    const floorMat = getMaterialById(floorMaterialId);
+    const floorUnitPrice =
+      customMaterialPrices[floorMaterialId] !== undefined
+        ? customMaterialPrices[floorMaterialId]
+        : floorMat.pricePerUnit;
+
+    const isTileType =
+      floorMaterialId.includes('marble') ||
+      floorMaterialId.includes('travertine') ||
+      floorMaterialId.includes('tile') ||
+      floorMaterialId.includes('concrete');
+
+    if (isTileType) {
+      const tileGross = roundQty(netFloorAreaSqm * 1.07, 1);
+      flooringItems.push({
+        id: `srn_floor_${floorMaterialId}`,
+        srnCode: 'SRN 4.02.11-05',
+        assemblyGroup: 'flooring',
+        nameUz: `Pol qoplamasi: ${floorMat.name}`,
+        nameRu: `Напольное покрытие: ${floorMat.name}`,
+        layerDetailUz: 'Keramogranit / kafel · 3D tanlov asosida',
+        layerDetailRu: 'Керамогранит / плитка · по 3D выбору',
+        netQty: netFloorAreaSqm,
+        wastePct: 7,
+        grossQty: tileGross,
+        unitUz: 'm²',
+        unitRu: 'м²',
+        unitPriceUsd: floorUnitPrice,
+        totalCostUsd: roundQty(tileGross * floorUnitPrice, 2),
+      });
+
+      const adhesiveKgNet = netFloorAreaSqm * 4.5;
+      const adhesiveBagsGross = Math.ceil((adhesiveKgNet * 1.05) / 25);
+      flooringItems.push({
+        id: 'srn_floor_tile_adhesive',
+        srnCode: 'SRN 4.02.11-06',
+        assemblyGroup: 'flooring',
+        nameUz: 'Kafel / Keramogranit kleyi C2TE (25 kg)',
+        nameRu: 'Плиточный клей C2TE (25 кг)',
+        layerDetailUz: `4.5 kg/m² · jami ${Math.round(adhesiveKgNet * 1.05)} kg`,
+        layerDetailRu: `4.5 кг/м² · всего ${Math.round(adhesiveKgNet * 1.05)} кг`,
+        netQty: roundQty(adhesiveKgNet / 25, 1),
+        wastePct: 5,
+        grossQty: adhesiveBagsGross,
+        unitUz: 'qop',
+        unitRu: 'меш',
+        unitPriceUsd: 5.5,
+        totalCostUsd: roundQty(adhesiveBagsGross * 5.5, 2),
+      });
+
+      const groutNet = netFloorAreaSqm * 0.4;
+      const groutGross = Math.ceil(groutNet * 1.05);
+      flooringItems.push({
+        id: 'srn_floor_grout',
+        srnCode: 'SRN 4.02.11-07',
+        assemblyGroup: 'flooring',
+        nameUz: 'Chok to‘ldirgich (Zatirka / Fuga)',
+        nameRu: 'Затирка швов плитки (Фуга)',
+        layerDetailUz: '0.4 kg/m² suvga chidamli',
+        layerDetailRu: '0.4 кг/м² влагостойкая',
+        netQty: roundQty(groutNet, 1),
+        wastePct: 5,
+        grossQty: groutGross,
+        unitUz: 'kg',
+        unitRu: 'кг',
+        unitPriceUsd: 2.8,
+        totalCostUsd: roundQty(groutGross * 2.8, 2),
+      });
+    } else {
+      const lamGross = roundQty(netFloorAreaSqm * 1.05, 1);
+      flooringItems.push({
+        id: `srn_floor_${floorMaterialId}`,
+        srnCode: 'SRN 4.02.11-08',
+        assemblyGroup: 'flooring',
+        nameUz: `Pol qoplamasi: ${floorMat.name}`,
+        nameRu: `Напольное покрытие: ${floorMat.name}`,
+        layerDetailUz: 'Laminat / Parket · 3D tanlov asosida',
+        layerDetailRu: 'Ламинат / Паркет · по 3D выбору',
+        netQty: netFloorAreaSqm,
+        wastePct: 5,
+        grossQty: lamGross,
+        unitUz: 'm²',
+        unitRu: 'м²',
+        unitPriceUsd: floorUnitPrice,
+        totalCostUsd: roundQty(lamGross * floorUnitPrice, 2),
+      });
+
+      flooringItems.push({
+        id: 'srn_floor_underlay',
+        srnCode: 'SRN 4.02.11-09',
+        assemblyGroup: 'flooring',
+        nameUz: 'Shovqin yutuvchi taglik (Podlojka 3 mm)',
+        nameRu: 'Звукоизоляционная подложка (3 мм)',
+        layerDetailUz: 'Pol qoplamasi ostiga tekislovchi qatlam',
+        layerDetailRu: 'Выравнивающий слой под ламинат/паркет',
+        netQty: netFloorAreaSqm,
+        wastePct: 5,
+        grossQty: lamGross,
+        unitUz: 'm²',
+        unitRu: 'м²',
+        unitPriceUsd: 1.6,
+        totalCostUsd: roundQty(lamGross * 1.6, 2),
+      });
+
+      const skirtingGross = Math.ceil(netSkirtingLengthM * 1.07);
+      flooringItems.push({
+        id: 'srn_floor_skirting',
+        srnCode: 'SRN 4.02.11-10',
+        assemblyGroup: 'flooring',
+        nameUz: 'Pol plintusi (MDF / Dyuro-polimer)',
+        nameRu: 'Напольный плинтус (МДФ / Дюрополимер)',
+        layerDetailUz: 'Xona perimetri (eshik kengliklari chegirilgan)',
+        layerDetailRu: 'Периметр комнат за вычетом проёмов дверей',
+        netQty: netSkirtingLengthM,
+        wastePct: 7,
+        grossQty: skirtingGross,
+        unitUz: 'p.m',
+        unitRu: 'п.м',
+        unitPriceUsd: 3.4,
+        totalCostUsd: roundQty(skirtingGross * 3.4, 2),
+      });
+    }
+  }
+
+  // =========================================================================
+  // ASSEMBLY 4: WALL & CEILING FINISHES (SRN 4.02.15)
+  // =========================================================================
+  const finishesItems: BimTakeoffLineItem[] = [];
+  if (interiorFinishFacesSqm > 0) {
+    // Plaster thickness depends on wall system: 20mm on brick (16 kg/m²), 10mm on gazoblok (9 kg/m²)
+    const plasterKgPerSqm = wallSystem === 'brick_380' ? 16 : 9;
+    const plasterThicknessMm = wallSystem === 'brick_380' ? 20 : 10;
+    const plasterKgNet = interiorFinishFacesSqm * plasterKgPerSqm;
+    const plasterBagsGross = Math.ceil((plasterKgNet * 1.06) / 30);
+    finishesItems.push({
+      id: 'srn_wall_plaster',
+      srnCode: 'SRN 4.02.15-01',
+      assemblyGroup: 'finishes',
+      nameUz: `Gips / Sement suvoq (Shtukaturka ${plasterThicknessMm} mm, 30 kg)`,
+      nameRu: `Штукатурка стен гипсовая/ЦПС (${plasterThicknessMm} мм, 30 кг)`,
+      layerDetailUz: `${roundQty(interiorFinishFacesSqm, 1)} m² × ${plasterKgPerSqm} kg/m²`,
+      layerDetailRu: `${roundQty(interiorFinishFacesSqm, 1)} м² × ${plasterKgPerSqm} кг/м²`,
+      netQty: roundQty(plasterKgNet / 30, 1),
+      wastePct: 6,
+      grossQty: plasterBagsGross,
+      unitUz: 'qop',
+      unitRu: 'меш',
+      unitPriceUsd: 5.2,
+      totalCostUsd: roundQty(plasterBagsGross * 5.2, 2),
+    });
+
+    // 2-coat Putty (Shpaklyovka 2.2 kg/m²)
+    const puttyKgNet = interiorFinishFacesSqm * 2.2;
+    const puttyBagsGross = Math.ceil((puttyKgNet * 1.05) / 25);
+    finishesItems.push({
+      id: 'srn_wall_putty',
+      srnCode: 'SRN 4.02.15-02',
+      assemblyGroup: 'finishes',
+      nameUz: '2 qatlamli shpaklyovka (Finish, 25 kg)',
+      nameRu: 'Финишная шпаклёвка в 2 слоя (25 кг)',
+      layerDetailUz: `2.2 kg/m² · jami ${Math.round(puttyKgNet * 1.05)} kg`,
+      layerDetailRu: `2.2 кг/м² · всего ${Math.round(puttyKgNet * 1.05)} кг`,
+      netQty: roundQty(puttyKgNet / 25, 1),
+      wastePct: 5,
+      grossQty: puttyBagsGross,
+      unitUz: 'qop',
+      unitRu: 'меш',
+      unitPriceUsd: 5.8,
+      totalCostUsd: roundQty(puttyBagsGross * 5.8, 2),
+    });
+
+    // Deep-penetration Primer (Gruntovka 0.25 L/m²)
+    const primerNet = interiorFinishFacesSqm * 0.25;
+    const primerGross = Math.ceil(primerNet * 1.05);
+    finishesItems.push({
+      id: 'srn_wall_primer',
+      srnCode: 'SRN 4.02.15-03',
+      assemblyGroup: 'finishes',
+      nameUz: 'Chuqur singuvchi gruntovka (Primer)',
+      nameRu: 'Грунтовка глубокого проникновения',
+      layerDetailUz: '0.25 L/m² suvoq va shpaklyovka ustidan',
+      layerDetailRu: '0.25 л/м² по штукатурке и шпаклёвке',
+      netQty: roundQty(primerNet, 1),
+      wastePct: 5,
+      grossQty: primerGross,
+      unitUz: 'litr',
+      unitRu: 'л',
+      unitPriceUsd: 1.85,
+      totalCostUsd: roundQty(primerGross * 1.85, 2),
+    });
+
+    // User's chosen 3D wall finishes (Paint 0.28 L/m² or Wallpaper 10.6 m²/roll +8% waste)
+    let finishIdx = 4;
+    for (const [matId, netArea] of Object.entries(wallFinishAreaByMat)) {
+      if (netArea <= 0.1) continue;
+      const mat = getMaterialById(matId);
+      const isWallpaper = mat.category === 'wallpaper';
+      const unitPrice =
+        customMaterialPrices[matId] !== undefined
+          ? customMaterialPrices[matId]
+          : mat.pricePerUnit;
+
+      if (isWallpaper) {
+        const netRolls = netArea / 10.6;
+        const grossRolls = Math.max(1, Math.ceil((netArea * 1.08) / 10.6));
+        finishesItems.push({
+          id: `srn_finish_${matId}`,
+          srnCode: `SRN 4.02.15-0${finishIdx}`,
+          assemblyGroup: 'finishes',
+          nameUz: `Gulqog‘oz: ${mat.name}`,
+          nameRu: `Обои: ${mat.name}`,
+          layerDetailUz: `${roundQty(netArea, 1)} m² · 10.6 m²/rulon (+8% naqsh moslash)`,
+          layerDetailRu: `${roundQty(netArea, 1)} м² · 10.6 м²/рул (+8% подгонка)`,
+          netQty: roundQty(netRolls, 1),
+          wastePct: 8,
+          grossQty: grossRolls,
+          unitUz: 'rulon',
+          unitRu: 'рул',
+          unitPriceUsd: unitPrice,
+          totalCostUsd: roundQty(grossRolls * unitPrice, 2),
+        });
+      } else {
+        const netLiters = netArea * 0.28;
+        const grossLiters = Math.max(1, Math.ceil(netLiters * 1.06));
+        finishesItems.push({
+          id: `srn_finish_${matId}`,
+          srnCode: `SRN 4.02.15-0${finishIdx}`,
+          assemblyGroup: 'finishes',
+          nameUz: `Interyer bo‘yog‘i: ${mat.name}`,
+          nameRu: `Интерьерная краска: ${mat.name}`,
+          layerDetailUz: `${roundQty(netArea, 1)} m² × 0.28 L/m² (2 qatlam)`,
+          layerDetailRu: `${roundQty(netArea, 1)} м² × 0.28 л/м² (2 слоя)`,
+          netQty: roundQty(netLiters, 1),
+          wastePct: 6,
+          grossQty: grossLiters,
+          unitUz: 'litr',
+          unitRu: 'л',
+          unitPriceUsd: unitPrice,
+          totalCostUsd: roundQty(grossLiters * unitPrice, 2),
+        });
+      }
+      finishIdx++;
+    }
+
+    // Ceiling finish (SRN 4.02.15-09)
+    const ceilMat = getMaterialById(ceilingMaterialId);
+    const ceilUnitPrice =
+      customMaterialPrices[ceilingMaterialId] !== undefined
+        ? customMaterialPrices[ceilingMaterialId]
+        : ceilMat.pricePerUnit;
+    const ceilGross = roundQty(netFloorAreaSqm * 1.08, 1);
+    finishesItems.push({
+      id: `srn_ceiling_${ceilingMaterialId}`,
+      srnCode: 'SRN 4.02.15-09',
+      assemblyGroup: 'finishes',
+      nameUz: `Shift pardozi: ${ceilMat.name}`,
+      nameRu: `Отделка потолка: ${ceilMat.name}`,
+      layerDetailUz: 'Gipsokarton karkas / pardoz qatlami',
+      layerDetailRu: 'ГКЛ каркас / финишное покрытие потолка',
+      netQty: netFloorAreaSqm,
+      wastePct: 8,
+      grossQty: ceilGross,
+      unitUz: 'm²',
+      unitRu: 'м²',
+      unitPriceUsd: ceilUnitPrice,
+      totalCostUsd: roundQty(ceilGross * ceilUnitPrice, 2),
+    });
+  }
+
+  // =========================================================================
+  // ASSEMBLY 5: DOORS, WINDOWS & ROOF (SRN 4.02.10 & SRN 4.02.12)
+  // =========================================================================
+  const openingsRoofItems: BimTakeoffLineItem[] = [];
+  if (doorOpenings.length > 0) {
+    openingsRoofItems.push({
+      id: 'srn_doors',
+      srnCode: 'SRN 4.02.10-01',
+      assemblyGroup: 'openings_roof',
+      nameUz: 'Kirish va xonalararo eshik bloklari',
+      nameRu: 'Входные и межкомнатные дверные блоки',
+      layerDetailUz: 'Korobka, nalichnik va furnitura to‘plami',
+      layerDetailRu: 'Коробка, наличники и фурнитура в сборе',
+      netQty: doorOpenings.length,
+      wastePct: 0,
+      grossQty: doorOpenings.length,
+      unitUz: 'dona',
+      unitRu: 'шт',
+      unitPriceUsd: 165,
+      totalCostUsd: roundQty(doorOpenings.length * 165, 2),
+    });
+  }
+
+  if (windowOpenings.length > 0 && windowAreaSqm > 0) {
+    openingsRoofItems.push({
+      id: 'srn_windows',
+      srnCode: 'SRN 4.02.10-02',
+      assemblyGroup: 'openings_roof',
+      nameUz: `Energiya tejovchi deraza bloklari (${windowOpenings.length} dona)`,
+      nameRu: `Энергосберегающие оконные блоки (${windowOpenings.length} шт)`,
+      layerDetailUz: '2 kamerali PVX/Alyuminiy shishapaket + podokonnik',
+      layerDetailRu: '2-камерный ПВХ/Алюминий стеклопакет + подоконник',
+      netQty: windowAreaSqm,
+      wastePct: 0,
+      grossQty: windowAreaSqm,
+      unitUz: 'm²',
+      unitRu: 'м²',
+      unitPriceUsd: 115,
+      totalCostUsd: roundQty(windowAreaSqm * 115, 2),
+    });
+  }
+
+  if (isFullBuild && roofSurfaceAreaSqm > 0) {
+    if (roofType !== 'flat_roof') {
+      const timberNet = roofSurfaceAreaSqm * 0.042;
+      const timberGross = roundQty(timberNet * 1.08, 2);
+      openingsRoofItems.push({
+        id: 'srn_roof_timber',
+        srnCode: 'SRN 4.02.12-01',
+        assemblyGroup: 'openings_roof',
+        nameUz: 'Tom yog‘och karkasi (Stropila va obreshetka)',
+        nameRu: 'Стропильная система и обрешётка (Хвоя)',
+        layerDetailUz: 'Antiseptiklangan qarag‘ay brusi 50×150 mm',
+        layerDetailRu: 'Антисептированный брус 50×150 мм',
+        netQty: roundQty(timberNet, 2),
+        wastePct: 8,
+        grossQty: timberGross,
+        unitUz: 'm³',
+        unitRu: 'м³',
+        unitPriceUsd: 260,
+        totalCostUsd: roundQty(timberGross * 260, 2),
+      });
+    }
+
+    const membraneNet = roofSurfaceAreaSqm * 2; // Vapor + Hydro layers
+    const membraneGross = roundQty(membraneNet * 1.1, 1);
+    openingsRoofItems.push({
+      id: 'srn_roof_membranes',
+      srnCode: 'SRN 4.02.12-02',
+      assemblyGroup: 'openings_roof',
+      nameUz: 'Bug‘ va gidroizolyatsiya membranalari',
+      nameRu: 'Паро- и гидроизоляционные мембраны',
+      layerDetailUz: 'Ikki tomonlama tom himoya pardasi',
+      layerDetailRu: 'Двухслойная кровельная мембрана',
+      netQty: roundQty(membraneNet, 1),
+      wastePct: 10,
+      grossQty: membraneGross,
+      unitUz: 'm²',
+      unitRu: 'м²',
+      unitPriceUsd: 1.4,
+      totalCostUsd: roundQty(membraneGross * 1.4, 2),
+    });
+
+    const woolGross = roundQty(roofSurfaceAreaSqm * 1.05, 1);
+    openingsRoofItems.push({
+      id: 'srn_roof_insulation',
+      srnCode: 'SRN 4.02.12-03',
+      assemblyGroup: 'openings_roof',
+      nameUz: 'Mineral paxta issiqlik izolyatsiyasi (100 mm)',
+      nameRu: 'Теплоизоляция из минеральной ваты (100 мм)',
+      layerDetailUz: 'Bazalt plita 50+50 mm (SHNQ energiya standarti)',
+      layerDetailRu: 'Базальтовая плита 50+50 мм (стандарт SHNQ)',
+      netQty: roofSurfaceAreaSqm,
+      wastePct: 5,
+      grossQty: woolGross,
+      unitUz: 'm²',
+      unitRu: 'м²',
+      unitPriceUsd: 6.5,
+      totalCostUsd: roundQty(woolGross * 6.5, 2),
+    });
+
+    const roofCoverGross = roundQty(roofSurfaceAreaSqm * 1.1, 1);
+    const roofMeta =
+      roofType === 'metal_tile'
+        ? {
+            uz: 'Metallocherepitsa tom qoplamasi (0.45 mm)',
+            ru: 'Кровля из металлочерепицы (0.45 мм)',
+            price: 11.5,
+          }
+        : roofType === 'profnastil'
+        ? {
+            uz: 'Profnastil tom qoplamasi (0.45 mm)',
+            ru: 'Кровля из профнастила (0.45 мм)',
+            price: 9.2,
+          }
+        : {
+            uz: 'Yassi tom EPDM / 2-qatlam bitum qoplama',
+            ru: 'Плоская кровля EPDM / 2-слойная наплавляемая',
+            price: 14.5,
+          };
+
+    openingsRoofItems.push({
+      id: `srn_roof_cover_${roofType}`,
+      srnCode: 'SRN 4.02.12-04',
+      assemblyGroup: 'openings_roof',
+      nameUz: roofMeta.uz,
+      nameRu: roofMeta.ru,
+      layerDetailUz: '+10% ustma-ust qoplash (naxlyost) zaxirasi',
+      layerDetailRu: '+10% запас на нахлёст и подрезку',
+      netQty: roofSurfaceAreaSqm,
+      wastePct: 10,
+      grossQty: roofCoverGross,
+      unitUz: 'm²',
+      unitRu: 'м²',
+      unitPriceUsd: roofMeta.price,
+      totalCostUsd: roundQty(roofCoverGross * roofMeta.price, 2),
+    });
+  }
+
+  // =========================================================================
+  // ASSEMBLY 6: 3D FURNITURE & FIXTURES
+  // =========================================================================
+  const furnGrouped = new Map<string, { item: PlacedFurniture; qty: number }>();
+  for (const f of furniture) {
+    const existing = furnGrouped.get(f.catalogId);
+    if (existing) {
+      existing.qty += 1;
+    } else {
+      furnGrouped.set(f.catalogId, { item: f, qty: 1 });
+    }
+  }
+
+  const furnitureItems: BimTakeoffLineItem[] = Array.from(furnGrouped.values()).map(
+    ({ item, qty }, idx) => {
+      const cat = getFurnitureCatalogItem(item.catalogId);
+      const unitPrice =
+        customFurniturePrices[item.catalogId] !== undefined
+          ? customFurniturePrices[item.catalogId]
+          : item.price || cat.price;
+      return {
+        id: `srn_furn_${item.catalogId}`,
+        srnCode: `INT-${String(idx + 1).padStart(2, '0')}`,
+        assemblyGroup: 'furniture',
+        nameUz: item.name || cat.name,
+        nameRu: item.name || cat.name,
+        layerDetailUz: `${cat.dimensions.width}×${cat.dimensions.depth}×${cat.dimensions.height} m`,
+        layerDetailRu: `${cat.dimensions.width}×${cat.dimensions.depth}×${cat.dimensions.height} м`,
+        netQty: qty,
+        wastePct: 0,
+        grossQty: qty,
+        unitUz: 'dona',
+        unitRu: 'шт',
+        unitPriceUsd: unitPrice,
+        totalCostUsd: roundQty(qty * unitPrice, 2),
+      };
+    }
+  );
+
+  const sumItems = (items: BimTakeoffLineItem[]) =>
+    roundQty(items.reduce((s, it) => s + it.totalCostUsd, 0), 2);
+
+  const assemblies: BimAssemblyGroup[] = [
+    {
+      id: 'foundation',
+      order: 1,
+      srnRef: 'SRN 4.02.06',
+      titleUz: '1. Poydevor va Seysmopoyas',
+      titleRu: '1. Фундамент и Сейсмопояс',
+      subtitleUz: 'Tasma temir-beton lenta (400×800mm) va seysmik kamar',
+      subtitleRu: 'Монолитная ж/б лента (400×800мм) и сейсмопояс',
+      items: foundationItems,
+      subtotalUsd: sumItems(foundationItems),
+      includedInScope: isFullBuild,
+    },
+    {
+      id: 'masonry',
+      order: 2,
+      srnRef: 'SRN 4.02.08',
+      titleUz: '2. Tashqi va Ichki Devorlar',
+      titleRu: '2. Наружные и Внутренние Стены',
+      subtitleUz:
+        wallSystem === 'brick_380'
+          ? 'Pishgan g‘isht (380mm tashqi / 120mm ichki) · o‘ymalar chegirilgan'
+          : 'Gazoblok D500 (300mm tashqi / 150mm ichki) · o‘ymalar chegirilgan',
+      subtitleRu:
+        wallSystem === 'brick_380'
+          ? 'Жжёный кирпич (380мм наруж. / 120мм внутр.) · проёмы вычтены'
+          : 'Газоблок D500 (300мм наруж. / 150мм внутр.) · проёмы вычтены',
+      items: masonryItems,
+      subtotalUsd: sumItems(masonryItems),
+      includedInScope: isFullBuild,
+    },
+    {
+      id: 'flooring',
+      order: 3,
+      srnRef: 'SRN 4.02.11',
+      titleUz: '3. Pol Konstruksiyasi',
+      titleRu: '3. Конструкция Пола',
+      subtitleUz: 'Styajka (60mm), nam zonalar gidroizolyatsiyasi va 3D pol qoplamasi',
+      subtitleRu: 'Стяжка (60мм), гидроизоляция влажных зон и 3D покрытие',
+      items: flooringItems,
+      subtotalUsd: sumItems(flooringItems),
+      includedInScope: true,
+    },
+    {
+      id: 'finishes',
+      order: 4,
+      srnRef: 'SRN 4.02.15',
+      titleUz: '4. Devor va Shift Pardozi',
+      titleRu: '4. Отделка Стен и Потолков',
+      subtitleUz: 'Suvoq, 2 qatlam shpaklyovka, gruntovka, gulqog‘oz/bo‘yoq va shift',
+      subtitleRu: 'Штукатурка, 2 слоя шпаклёвки, грунтовка, обои/краска и потолок',
+      items: finishesItems,
+      subtotalUsd: sumItems(finishesItems),
+      includedInScope: true,
+    },
+    {
+      id: 'openings_roof',
+      order: 5,
+      srnRef: isFullBuild ? 'SRN 4.02.10 · 4.02.12' : 'SRN 4.02.10',
+      titleUz: isFullBuild ? '5. Eshik, Deraza va Tom' : '5. Eshik va Derazalar',
+      titleRu: isFullBuild ? '5. Двери, Окна и Кровля' : '5. Двери и Окна',
+      subtitleUz: isFullBuild
+        ? 'Eshik/deraza bloklari, stropila, issiqlik izolyatsiyasi va tom qoplamasi'
+        : 'Eshik va energiya tejovchi deraza bloklari',
+      subtitleRu: isFullBuild
+        ? 'Дверные/оконные блоки, стропила, утепление и кровельное покрытие'
+        : 'Дверные и энергосберегающие оконные блоки',
+      items: openingsRoofItems,
+      subtotalUsd: sumItems(openingsRoofItems),
+      includedInScope: true,
+    },
+    {
+      id: 'furniture',
+      order: 6,
+      srnRef: 'INTERIOR 3D',
+      titleUz: '6. Mebel va Jihozlar',
+      titleRu: '6. Мебель и Оснащение',
+      subtitleUz: '3D studiyada joylashtirilgan barcha mebel va bezaklar',
+      subtitleRu: 'Вся мебель и декор, размещённые в 3D студии',
+      items: furnitureItems,
+      subtotalUsd: sumItems(furnitureItems),
+      includedInScope: true,
+    },
+  ];
+
+  const structuralSubtotalUsd = roundQty(
+    assemblies[0].subtotalUsd +
+      assemblies[1].subtotalUsd +
+      (isFullBuild ? assemblies[4].subtotalUsd : 0),
+    2
+  );
+  const finishesSubtotalUsd = roundQty(
+    assemblies[2].subtotalUsd +
+      assemblies[3].subtotalUsd +
+      (!isFullBuild ? assemblies[4].subtotalUsd : 0),
+    2
+  );
+  const furnitureSubtotalUsd = assemblies[5].subtotalUsd;
+  const grandTotalUsd = roundQty(
+    assemblies.reduce((s, a) => s + a.subtotalUsd, 0),
+    2
+  );
+
+  return {
+    wallSystem,
+    roofType,
+    constructionScope,
+    metrics: {
+      footprintAreaSqm,
+      netFloorAreaSqm,
+      exteriorWallLengthM: roundQty(exteriorWallLengthM, 1),
+      interiorWallLengthM: roundQty(interiorWallLengthM, 1),
+      exteriorNetWallAreaSqm: roundQty(exteriorNetWallAreaSqm, 1),
+      interiorNetWallAreaSqm: roundQty(interiorNetWallAreaSqm, 1),
+      totalOpeningsAreaSqm: roundQty(totalOpeningsAreaSqm, 1),
+      totalMasonryVolumeM3,
+      interiorFinishFacesSqm: roundQty(interiorFinishFacesSqm, 1),
+      wetRoomAreaSqm,
+      netSkirtingLengthM,
+      roofSurfaceAreaSqm,
+      doorCount: doorOpenings.length,
+      windowCount: windowOpenings.length,
+      windowAreaSqm,
+    },
+    assemblies,
+    structuralSubtotalUsd,
+    finishesSubtotalUsd,
+    furnitureSubtotalUsd,
+    grandTotalUsd,
+  };
+}

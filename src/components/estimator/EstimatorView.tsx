@@ -4,15 +4,23 @@ import React, { useMemo, useState } from 'react';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { usePreferencesStore } from '@/store/usePreferencesStore';
 import { computeFloorplanEstimate } from '@/lib/estimator';
-import { exportEstimateToCsv, printEstimateReport } from '@/lib/exportQuote';
+import { computeRevitSrnTakeoff } from '@/lib/revitSrnEngine';
+import { auditFloorplanShnq } from '@/lib/shnqValidator';
+import {
+  exportEstimateToCsv,
+  exportRevitSrnToCsv,
+  printEstimateReport,
+} from '@/lib/exportQuote';
 import { formatPrice, convertToUsd } from '@/lib/currency';
 import { getTranslation, materialNames, furnitureNames } from '@/lib/i18n';
 import { RoomBreakdownCard } from './RoomBreakdownCard';
+import { RevitSrnTakeoffPanel } from './RevitSrnTakeoffPanel';
 import {
   FileSpreadsheet,
   Printer,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   Layers,
   Box,
   Armchair,
@@ -24,6 +32,7 @@ import {
   Sparkles,
   Grid,
   Building,
+  Building2,
 } from 'lucide-react';
 
 export const EstimatorView: React.FC = () => {
@@ -44,12 +53,15 @@ export const EstimatorView: React.FC = () => {
     applyUzbekistanMarketPreset,
     resetPriceOverrides,
     setCurrentMode,
+    bimWallSystem,
+    bimRoofType,
+    bimConstructionScope,
   } = useFloorplanStore();
 
   const { language, currency, usdToUzsRate } = usePreferencesStore();
 
   const [projectName, setProjectName] = useState(getTranslation(language, 'defaultProjectName'));
-  const [activeTab, setActiveTab] = useState<'summary' | 'rooms'>('summary');
+  const [activeTab, setActiveTab] = useState<'revit_bim' | 'summary' | 'rooms'>('revit_bim');
   const [selectedRoomFilter, setSelectedRoomFilter] = useState<string>('all');
   const [presetToast, setPresetToast] = useState<string | null>(null);
 
@@ -83,6 +95,53 @@ export const EstimatorView: React.FC = () => {
     customMaterialPrices,
     customFurniturePrices,
   ]);
+
+  // Stage 14: Live Revit BIM + SRN 4.02 Compound Takeoff
+  const revitTakeoff = useMemo(() => {
+    return computeRevitSrnTakeoff({
+      walls,
+      openings,
+      rooms,
+      furniture,
+      ceilingHeight,
+      floorMaterialId,
+      ceilingMaterialId,
+      wallSystem: bimWallSystem,
+      roofType: bimRoofType,
+      constructionScope: bimConstructionScope,
+      customMaterialPrices,
+      customFurniturePrices,
+    });
+  }, [
+    walls,
+    openings,
+    rooms,
+    furniture,
+    ceilingHeight,
+    floorMaterialId,
+    ceilingMaterialId,
+    bimWallSystem,
+    bimRoofType,
+    bimConstructionScope,
+    customMaterialPrices,
+    customFurniturePrices,
+  ]);
+
+  // Stage 14: Live SHNQ 2.08.01-24 & SHNQ 2.01.05-24 Architectural Compliance Audit
+  const shnqReport = useMemo(() => {
+    return auditFloorplanShnq({
+      walls,
+      openings,
+      rooms,
+      ceilingHeight,
+      wallSystem: bimWallSystem,
+    });
+  }, [walls, openings, rooms, ceilingHeight, bimWallSystem]);
+
+  const showToast = (msg: string) => {
+    setPresetToast(msg);
+    setTimeout(() => setPresetToast(null), 3800);
+  };
 
   const hasPriceOverrides =
     Object.keys(customMaterialPrices).length > 0 ||
@@ -167,12 +226,25 @@ export const EstimatorView: React.FC = () => {
 
           {/* Export CSV / Excel */}
           <button
-            onClick={() => exportEstimateToCsv(estimate, projectName, currency, language, usdToUzsRate)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-sm shadow-emerald-700/20"
+            onClick={() => {
+              if (activeTab === 'revit_bim') {
+                exportRevitSrnToCsv(
+                  revitTakeoff,
+                  shnqReport,
+                  projectName,
+                  currency,
+                  language,
+                  usdToUzsRate
+                );
+              } else {
+                exportEstimateToCsv(estimate, projectName, currency, language, usdToUzsRate);
+              }
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-sm shadow-emerald-700/20 cursor-pointer"
             title={getTranslation(language, 'exportCsv')}
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>{language === 'uz' ? 'CSV Yuklash' : 'Экспорт CSV'}</span>
+            <span>{language === 'uz' ? 'Excel / CSV Yuklash' : 'Экспорт Excel / CSV'}</span>
           </button>
 
           {/* Print / PDF */}
@@ -215,11 +287,26 @@ export const EstimatorView: React.FC = () => {
 
         {/* TOP CONTROLS & MARKET PRESETS BAR */}
         <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4 print:hidden">
-          {/* View Switcher Tabs: Summary BOM vs Room-by-Room */}
-          <div className="flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800/80">
+          {/* View Switcher Tabs: Revit BIM + SRN 4.02 | Summary BOM | Room-by-Room */}
+          <div className="flex flex-wrap items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800/80 gap-0.5">
+            <button
+              onClick={() => setActiveTab('revit_bim')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                activeTab === 'revit_bim'
+                  ? 'bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>{getTranslation(language, 'tabRevitBim')}</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono">
+                <ShieldCheck className="w-2.5 h-2.5 inline mr-0.5" />
+                {shnqReport.score}%
+              </span>
+            </button>
             <button
               onClick={() => setActiveTab('summary')}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 activeTab === 'summary'
                   ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 shadow-xs'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -230,7 +317,7 @@ export const EstimatorView: React.FC = () => {
             </button>
             <button
               onClick={() => setActiveTab('rooms')}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 activeTab === 'rooms'
                   ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 shadow-xs'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -364,12 +451,46 @@ export const EstimatorView: React.FC = () => {
             </div>
             <div className="mt-2">
               <span className="text-lg lg:text-xl font-black tracking-tight text-cyan-700 dark:text-cyan-300">
-                {formatPrice(estimate.grandTotal, currency, language, usdToUzsRate)}
+                {formatPrice(
+                  activeTab === 'revit_bim' ? revitTakeoff.grandTotalUsd : estimate.grandTotal,
+                  currency,
+                  language,
+                  usdToUzsRate
+                )}
               </span>
             </div>
-            <p className="text-[11px] text-cyan-600/80 dark:text-cyan-400/80 mt-1">{language === 'uz' ? 'Pardozlash va mebellar' : 'Отделка и мебель'}</p>
+            <p className="text-[11px] text-cyan-600/80 dark:text-cyan-400/80 mt-1">
+              {activeTab === 'revit_bim'
+                ? 'Revit BIM · SRN 4.02'
+                : language === 'uz'
+                ? 'Pardozlash va mebellar'
+                : 'Отделка и мебель'}
+            </p>
           </div>
         </div>
+
+        {/* ============================================================ */}
+        {/* VIEW TAB 0: REVIT BIM + SRN 4.02 + SHNQ 2.08.01-24 AUDIT     */}
+        {/* ============================================================ */}
+        {activeTab === 'revit_bim' && (
+          <div className="animate-in fade-in duration-150">
+            <RevitSrnTakeoffPanel
+              takeoff={revitTakeoff}
+              shnqReport={shnqReport}
+              onExportRevitCsv={() =>
+                exportRevitSrnToCsv(
+                  revitTakeoff,
+                  shnqReport,
+                  projectName,
+                  currency,
+                  language,
+                  usdToUzsRate
+                )
+              }
+              onAutoFixApplied={(msg) => showToast(msg)}
+            />
+          </div>
+        )}
 
         {/* ============================================================ */}
         {/* VIEW TAB 1: ROOM-BY-ROOM BREAKDOWN */}

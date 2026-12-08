@@ -18,10 +18,14 @@ import {
   MarketPresetType,
   InteriorPresetKey,
   BackdropMode,
+  BimWallSystem,
+  BimRoofType,
+  BimConstructionScope,
 } from '@/types/floorplan';
 import { distance } from '@/lib/geometry';
 import { splitWallsAtIntersections, getRoomBoundingWalls } from '@/lib/wallGeometry';
 import { getUzbekistanMarketPreset } from '@/lib/estimator';
+import { classifyExteriorWalls } from '@/lib/revitSrnEngine';
 import {
   DEFAULT_FLOOR_MATERIAL_ID,
   DEFAULT_CEILING_MATERIAL_ID,
@@ -82,6 +86,19 @@ interface FloorplanStore extends ProjectState {
   setDeliveryFee: (fee: number) => void;
   applyUzbekistanMarketPreset: (preset: MarketPresetType) => void;
   resetPriceOverrides: () => void;
+
+  // Stage 14: Revit BIM Structural Settings & SHNQ Auto-Fix
+  bimWallSystem: BimWallSystem;
+  bimRoofType: BimRoofType;
+  bimConstructionScope: BimConstructionScope;
+  setBimWallSystem: (system: BimWallSystem) => void;
+  setBimRoofType: (roof: BimRoofType) => void;
+  setBimConstructionScope: (scope: BimConstructionScope) => void;
+  applyShnqAutoFix: () => {
+    ceilingFixed: boolean;
+    wallsUpgraded: number;
+    windowsWidened: number;
+  };
 
   // 3D View Settings & Selection
   view3dSettings: View3DSettings;
@@ -368,6 +385,68 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
       }));
     },
     resetPriceOverrides: () => set({ customMaterialPrices: {}, customFurniturePrices: {} }),
+
+    // Stage 14: Revit BIM Structural Settings & SHNQ 2.08.01-24 Auto-Fix
+    bimWallSystem: 'brick_380',
+    bimRoofType: 'metal_tile',
+    bimConstructionScope: 'full_build',
+    setBimWallSystem: (bimWallSystem) => set({ bimWallSystem }),
+    setBimRoofType: (bimRoofType) => set({ bimRoofType }),
+    setBimConstructionScope: (bimConstructionScope) => set({ bimConstructionScope }),
+    applyShnqAutoFix: () => {
+      const state = get();
+      pushHistory();
+
+      let ceilingFixed = false;
+      let wallsUpgraded = 0;
+      let windowsWidened = 0;
+
+      // 1. Ensure clear ceiling height >= 2.80m per SHNQ 2.08.01-24
+      const nextCeilingHeight = state.ceilingHeight < 2.7 ? 2.8 : state.ceilingHeight;
+      if (nextCeilingHeight !== state.ceilingHeight) {
+        ceilingFixed = true;
+      }
+
+      // 2. Upgrade exterior load-bearing walls to recommended seismic thickness (0.38m brick / 0.30m gazoblok)
+      const targetExtThickness = state.bimWallSystem === 'brick_380' ? 0.38 : 0.3;
+      const extIds = classifyExteriorWalls(state.walls, state.openings);
+      const nextWalls = state.walls.map((w) => {
+        if (extIds.has(w.id) && w.thickness < targetExtThickness - 0.005) {
+          wallsUpgraded += 1;
+          return { ...w, thickness: targetExtThickness };
+        }
+        return w;
+      });
+
+      // 3. Widen undersized windows to meet SHNQ 2.01.05-24 natural daylighting ratio (>= 1:8)
+      const nextOpenings = state.openings.map((op) => {
+        if (op.type !== 'window') return op;
+        const hostWall = nextWalls.find((w) => w.id === op.wallId);
+        if (!hostWall) return op;
+        const wallLen = distance(hostWall.start, hostWall.end);
+        const maxSafeWidth = Math.max(0.9, Number((wallLen - 0.5).toFixed(2)));
+        const targetWidth = Math.min(maxSafeWidth, Math.max(op.width, 1.8));
+        const targetHeight = Math.max(op.height, 1.55);
+        if (targetWidth > op.width + 0.05 || targetHeight > op.height + 0.05) {
+          windowsWidened += 1;
+          return {
+            ...op,
+            width: Number(targetWidth.toFixed(2)),
+            height: Number(targetHeight.toFixed(2)),
+            sillHeight: Math.min(op.sillHeight, 0.85),
+          };
+        }
+        return op;
+      });
+
+      set({
+        ceilingHeight: nextCeilingHeight,
+        walls: nextWalls,
+        openings: nextOpenings,
+      });
+
+      return { ceilingFixed, wallsUpgraded, windowsWidened };
+    },
 
     view3dSettings: {
       showCeiling: false,

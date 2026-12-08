@@ -95,6 +95,11 @@ export type MarketPresetType = 'standard' | 'premium';
 export type InteriorPresetKey = 'warm_minimalism' | 'dubai_luxury' | 'scandi_bright' | 'modern_loft';
 export type BackdropMode = 'sky' | 'light_studio' | 'dark_studio';
 
+// Stage 14: Revit BIM & SRN 4.02 Structural System Types
+export type BimWallSystem = 'brick_380' | 'gazoblok_300';
+export type BimRoofType = 'metal_tile' | 'profnastil' | 'flat_roof';
+export type BimConstructionScope = 'full_build' | 'renovation_only';
+
 export interface View3DSettings {
   showCeiling: boolean;
   showRoomLabels: boolean;

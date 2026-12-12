@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import { MaterialItem, getMaterialById } from '@/data/materials';
 import { useAssetManifest } from '@/lib/assetManifest';
+import { buildEmbossedBumpCanvas } from '@/lib/seamlessTexture';
 
 // Cache for base procedural CanvasTextures keyed by materialId
 const baseTextureCache = new Map<string, THREE.CanvasTexture>();
@@ -9,6 +10,8 @@ const baseTextureCache = new Map<string, THREE.CanvasTexture>();
 // Cache for loaded external/local/dataURL PBR Image textures keyed by `${colorSpace}::${url}`
 const imageTextureCache = new Map<string, Promise<THREE.Texture>>();
 const resolvedImageTextures = new Map<string, THREE.Texture>();
+// Cache for generated embossed luminance bump textures keyed by diffuse URL
+const generatedBumpCache = new Map<string, THREE.CanvasTexture>();
 
 const sharedTextureLoader = new THREE.TextureLoader();
 sharedTextureLoader.setCrossOrigin('anonymous');
@@ -63,18 +66,43 @@ function loadImageTexture(url: string, isSRGB: boolean): Promise<THREE.Texture> 
   return p;
 }
 
+function getOrCreateBumpFromDiffuse(url: string, diffuseTex: THREE.Texture): THREE.CanvasTexture | null {
+  if (generatedBumpCache.has(url)) {
+    return generatedBumpCache.get(url)!;
+  }
+  const img = diffuseTex.image as HTMLImageElement | HTMLCanvasElement | undefined;
+  if (!img || typeof document === 'undefined') return null;
+  try {
+    const bumpCanvas = buildEmbossedBumpCanvas(img, 512);
+    const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+    bumpTex.wrapS = THREE.RepeatWrapping;
+    bumpTex.wrapT = THREE.RepeatWrapping;
+    bumpTex.colorSpace = THREE.NoColorSpace;
+    bumpTex.anisotropy = 8;
+    bumpTex.needsUpdate = true;
+    generatedBumpCache.set(url, bumpTex);
+    return bumpTex;
+  } catch {
+    return null;
+  }
+}
+
 function cloneWithRepeat(
   base: THREE.Texture,
   repeatX: number,
   repeatY: number,
-  isSRGB: boolean
+  isSRGB: boolean,
+  offsetX = 0,
+  offsetY = 0,
+  wrapMode: THREE.Wrapping = THREE.RepeatWrapping
 ): THREE.Texture {
   const cloned = base.clone();
-  cloned.wrapS = THREE.RepeatWrapping;
-  cloned.wrapT = THREE.RepeatWrapping;
+  cloned.wrapS = wrapMode;
+  cloned.wrapT = wrapMode;
   cloned.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   cloned.anisotropy = 8;
-  cloned.repeat.set(Math.max(0.1, repeatX), Math.max(0.1, repeatY));
+  cloned.repeat.set(Math.max(0.05, repeatX), Math.max(0.05, repeatY));
+  cloned.offset.set(offsetX, offsetY);
   cloned.needsUpdate = true;
   return cloned;
 }
@@ -456,20 +484,24 @@ export function getBaseTexture(materialId: string): THREE.CanvasTexture {
 export function getScaledTexture(
   materialId: string,
   widthMeters: number,
-  heightMeters: number
+  heightMeters: number,
+  uvOffset?: { uMeters: number; vMeters: number }
 ): THREE.CanvasTexture {
   const base = getBaseTexture(materialId);
   const mat = getMaterialById(materialId);
-  const tileSize = Math.max(0.2, mat.tileSizeMeters || 1.0);
+  const tileW = Math.max(0.2, mat.tileSizeMeters || 1.0);
+  const tileH = Math.max(0.2, mat.tileHeightMeters || tileW);
+  const wrapMode =
+    mat.seamlessWrap === 'mirrored' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
 
   const cloned = base.clone();
-  cloned.wrapS = THREE.RepeatWrapping;
-  cloned.wrapT = THREE.RepeatWrapping;
+  cloned.wrapS = wrapMode;
+  cloned.wrapT = wrapMode;
   cloned.anisotropy = 8;
-  cloned.repeat.set(
-    Math.max(0.1, widthMeters / tileSize),
-    Math.max(0.1, heightMeters / tileSize)
-  );
+  cloned.repeat.set(Math.max(0.05, widthMeters / tileW), Math.max(0.05, heightMeters / tileH));
+  if (uvOffset) {
+    cloned.offset.set(uvOffset.uMeters / tileW, uvOffset.vMeters / tileH);
+  }
   cloned.needsUpdate = true;
   return cloned;
 }
@@ -478,18 +510,21 @@ export interface ResolvedPbrMaps {
   map: THREE.Texture | null;
   normalMap: THREE.Texture | null;
   roughnessMap: THREE.Texture | null;
+  bumpMap: THREE.Texture | null;
+  bumpScale: number;
   isRealPbr: boolean;
 }
 
 /**
- * React hook that resolves real multi-map PBR textures (from custom uploads,
- * CC0 Poly Haven / AmbientCG, or local public/assets/manifest.json) with crisp
- * world-space tiling, seamlessly falling back to our procedural CanvasTextures.
+ * React hook that resolves real multi-map PBR textures (from classic damask rolls,
+ * custom uploads, CC0 Poly Haven / AmbientCG, or local public/assets/manifest.json)
+ * with continuous world-space UV tiling & optional embossed bump relief.
  */
 export function usePbrMaterialMaps(
   material: MaterialItem,
   widthMeters: number,
-  heightMeters: number
+  heightMeters: number,
+  uvOffset?: { uMeters: number; vMeters: number }
 ): ResolvedPbrMaps {
   const manifest = useAssetManifest();
   const manifestEntry = manifest.textures[material.id];
@@ -498,9 +533,14 @@ export function usePbrMaterialMaps(
   const normalUrl = material.normalUrl || manifestEntry?.normalUrl;
   const roughnessUrl = material.roughnessUrl || manifestEntry?.roughnessUrl;
 
-  const tileSize = Math.max(0.2, material.tileSizeMeters || 1.0);
-  const repeatX = Math.max(0.1, widthMeters / tileSize);
-  const repeatY = Math.max(0.1, heightMeters / tileSize);
+  const tileW = Math.max(0.2, material.tileSizeMeters || 1.0);
+  const tileH = Math.max(0.2, material.tileHeightMeters || tileW);
+  const repeatX = Math.max(0.05, widthMeters / tileW);
+  const repeatY = Math.max(0.05, heightMeters / tileH);
+  const offsetX = (uvOffset?.uMeters ?? 0) / tileW;
+  const offsetY = (uvOffset?.vMeters ?? 0) / tileH;
+  const wrapMode =
+    material.seamlessWrap === 'mirrored' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
 
   const [loaded, setLoaded] = useState<{
     key: string;
@@ -531,19 +571,36 @@ export function usePbrMaterialMaps(
 
   const result = useMemo<ResolvedPbrMaps>(() => {
     if (diffuseUrl && loaded.key === loadKey && loaded.diff) {
+      const wantsBump =
+        !loaded.norm &&
+        (Boolean(material.bumpScale) ||
+          material.subcategory === 'classic_damask' ||
+          material.category === 'wallpaper');
+      const baseBump = wantsBump ? getOrCreateBumpFromDiffuse(diffuseUrl, loaded.diff) : null;
+
       return {
-        map: cloneWithRepeat(loaded.diff, repeatX, repeatY, true),
-        normalMap: loaded.norm ? cloneWithRepeat(loaded.norm, repeatX, repeatY, false) : null,
-        roughnessMap: loaded.rough ? cloneWithRepeat(loaded.rough, repeatX, repeatY, false) : null,
+        map: cloneWithRepeat(loaded.diff, repeatX, repeatY, true, offsetX, offsetY, wrapMode),
+        normalMap: loaded.norm
+          ? cloneWithRepeat(loaded.norm, repeatX, repeatY, false, offsetX, offsetY, wrapMode)
+          : null,
+        roughnessMap: loaded.rough
+          ? cloneWithRepeat(loaded.rough, repeatX, repeatY, false, offsetX, offsetY, wrapMode)
+          : null,
+        bumpMap: baseBump
+          ? cloneWithRepeat(baseBump, repeatX, repeatY, false, offsetX, offsetY, wrapMode)
+          : null,
+        bumpScale: material.bumpScale ?? (wantsBump ? 0.015 : 0),
         isRealPbr: true,
       };
     }
 
     if (material.type === 'procedural') {
       return {
-        map: getScaledTexture(material.id, widthMeters, heightMeters),
+        map: getScaledTexture(material.id, widthMeters, heightMeters, uvOffset),
         normalMap: null,
         roughnessMap: null,
+        bumpMap: null,
+        bumpScale: 0,
         isRealPbr: false,
       };
     }
@@ -552,15 +609,35 @@ export function usePbrMaterialMaps(
       map: null,
       normalMap: null,
       roughnessMap: null,
+      bumpMap: null,
+      bumpScale: 0,
       isRealPbr: false,
     };
-  }, [diffuseUrl, loaded, loadKey, repeatX, repeatY, material.type, material.id, widthMeters, heightMeters]);
+  }, [
+    diffuseUrl,
+    loaded,
+    loadKey,
+    repeatX,
+    repeatY,
+    offsetX,
+    offsetY,
+    wrapMode,
+    material.type,
+    material.id,
+    material.bumpScale,
+    material.subcategory,
+    material.category,
+    widthMeters,
+    heightMeters,
+    uvOffset,
+  ]);
 
   useEffect(() => {
     return () => {
       result.map?.dispose();
       result.normalMap?.dispose();
       result.roughnessMap?.dispose();
+      result.bumpMap?.dispose();
     };
   }, [result]);
 

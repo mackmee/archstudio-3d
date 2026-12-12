@@ -24,6 +24,7 @@ import {
 } from '@/types/floorplan';
 import { distance } from '@/lib/geometry';
 import { splitWallsAtIntersections, getRoomBoundingWalls } from '@/lib/wallGeometry';
+import { recomputeRoomsFromWalls, getRoomInteriorWallFaces } from '@/lib/roomTopology';
 import { getUzbekistanMarketPreset } from '@/lib/estimator';
 import { classifyExteriorWalls } from '@/lib/revitSrnEngine';
 import {
@@ -350,12 +351,14 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
       }),
 
     splitAllWallsAtIntersections: () => {
-      const { walls, openings } = get();
+      const { walls, openings, rooms } = get();
       pushHistory();
       const res = splitWallsAtIntersections(walls, openings, 0.15);
+      const updatedRooms = recomputeRoomsFromWalls(res.walls, rooms);
       set({
         walls: res.walls,
         openings: res.openings,
+        rooms: updatedRooms,
       });
       return { wallsSplit: res.splitCount, junctionsSnapped: res.snappedCount };
     },
@@ -769,7 +772,10 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
       if (!room) return 0;
 
       pushHistory();
-      const boundingWalls = getRoomBoundingWalls(room, state.walls);
+      // Prefer exact live planar-graph polygon containment so merged/resized rooms paint strictly inward faces
+      const polygonFaces = getRoomInteriorWallFaces(room, state.walls);
+      const boundingWalls =
+        polygonFaces.length > 0 ? polygonFaces : getRoomBoundingWalls(room, state.walls);
       const wallFaceMap = new Map(boundingWalls.map((bw) => [bw.wallId, bw.inwardSide]));
 
       let facesUpdated = 0;
@@ -943,29 +949,53 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
         materialLeftId: wallData.materialLeftId || DEFAULT_WALL_MATERIAL_ID,
         materialRightId: wallData.materialRightId || DEFAULT_WALL_MATERIAL_ID,
       };
-      set((state) => ({
-        walls: [...state.walls, newWall],
-        selectedId: id,
-      }));
+      set((state) => {
+        const nextWalls = [...state.walls, newWall];
+        const nextRooms = recomputeRoomsFromWalls(nextWalls, state.rooms);
+        return {
+          walls: nextWalls,
+          rooms: nextRooms,
+          selectedId: id,
+        };
+      });
       return id;
     },
 
     updateWall: (id, partial) => {
       pushHistory();
-      set((state) => ({
-        walls: state.walls.map((w) => (w.id === id ? { ...w, ...partial } : w)),
-      }));
+      set((state) => {
+        const nextWalls = state.walls.map((w) => (w.id === id ? { ...w, ...partial } : w));
+        const geometryChanged = partial.start !== undefined || partial.end !== undefined;
+        const nextRooms = geometryChanged
+          ? recomputeRoomsFromWalls(nextWalls, state.rooms)
+          : state.rooms;
+        return {
+          walls: nextWalls,
+          rooms: nextRooms,
+        };
+      });
     },
 
     deleteWall: (id) => {
       pushHistory();
-      set((state) => ({
-        walls: state.walls.filter((w) => w.id !== id),
-        openings: state.openings.filter((o) => o.wallId !== id),
-        selectedId: state.selectedId === id ? null : state.selectedId,
-        selected3DTarget:
-          state.selected3DTarget?.id === id ? null : state.selected3DTarget,
-      }));
+      set((state) => {
+        const nextWalls = state.walls.filter((w) => w.id !== id);
+        const nextRooms = recomputeRoomsFromWalls(nextWalls, state.rooms);
+        const focusedStillExists = state.view3dSettings.focusedRoomId
+          ? nextRooms.some((r) => r.id === state.view3dSettings.focusedRoomId)
+          : true;
+        return {
+          walls: nextWalls,
+          openings: state.openings.filter((o) => o.wallId !== id),
+          rooms: nextRooms,
+          selectedId: state.selectedId === id ? null : state.selectedId,
+          selected3DTarget:
+            state.selected3DTarget?.id === id ? null : state.selected3DTarget,
+          view3dSettings: focusedStillExists
+            ? state.view3dSettings
+            : { ...state.view3dSettings, focusedRoomId: null },
+        };
+      });
     },
 
     // Openings

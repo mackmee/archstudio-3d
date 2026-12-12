@@ -29,10 +29,14 @@ export interface MaterialItem {
   pattern?: PatternType;
   roughness: number; // 0 to 1
   metalness: number; // 0 to 1
-  tileSizeMeters: number; // Real-world size of one tile/repeat unit (meters)
+  tileSizeMeters: number; // Real-world width of one tile/roll repeat unit (meters)
+  tileHeightMeters?: number; // Real-world vertical repeat height (defaults to tileSizeMeters)
   pricePerUnit: number; // in USD
   unit: 'roll' | 'liter' | 'sqm';
   description?: string;
+  subcategory?: 'classic_damask' | 'modern' | 'natural' | 'stone';
+  seamlessWrap?: 'repeat' | 'mirrored';
+  bumpScale?: number;
   // Stage 16: Real PBR image texture maps (custom uploads, Poly Haven, AmbientCG, or local manifest)
   diffuseUrl?: string;
   normalUrl?: string;
@@ -43,6 +47,94 @@ export interface MaterialItem {
 }
 
 export const MATERIALS_CATALOG: MaterialItem[] = [
+  // ==========================================
+  // CLASSIC DAMASK REAL PHOTO WALLPAPERS (1.06m × 10m Rolls)
+  // ==========================================
+  {
+    id: 'wp_damask_pearl_silver',
+    name: 'Classic Pearl Silver Damask',
+    category: 'wallpaper',
+    subcategory: 'classic_damask',
+    type: 'pbr',
+    color: '#ebe8e3',
+    secondaryColor: '#b9bec7',
+    roughness: 0.56,
+    metalness: 0.14,
+    tileSizeMeters: 1.06,
+    tileHeightMeters: 1.06,
+    seamlessWrap: 'mirrored',
+    bumpScale: 0.018,
+    pricePerUnit: 46.0,
+    unit: 'roll',
+    diffuseUrl: '/assets/wallpapers/damask_pearl_silver.jpg',
+    previewUrl: '/assets/wallpapers/damask_pearl_silver.jpg',
+    source: 'builtin',
+    description: '1.06m × 10m embossed pearl-silver silk damask roll with delicate metallic sheen.',
+  },
+  {
+    id: 'wp_damask_navy_cream',
+    name: 'Royal Navy & Cream Damask',
+    category: 'wallpaper',
+    subcategory: 'classic_damask',
+    type: 'pbr',
+    color: '#22314a',
+    secondaryColor: '#e8dcc8',
+    roughness: 0.62,
+    metalness: 0.12,
+    tileSizeMeters: 1.06,
+    tileHeightMeters: 1.06,
+    seamlessWrap: 'mirrored',
+    bumpScale: 0.02,
+    pricePerUnit: 52.0,
+    unit: 'roll',
+    diffuseUrl: '/assets/wallpapers/damask_navy_cream.jpg',
+    previewUrl: '/assets/wallpapers/damask_navy_cream.jpg',
+    source: 'builtin',
+    description: '1.06m × 10m midnight-navy textured fabric roll with warm ivory-cream damask medallions.',
+  },
+  {
+    id: 'wp_damask_silver_silk',
+    name: 'Platinum Silver Silk Damask',
+    category: 'wallpaper',
+    subcategory: 'classic_damask',
+    type: 'pbr',
+    color: '#d4d7dc',
+    secondaryColor: '#9ca3af',
+    roughness: 0.48,
+    metalness: 0.18,
+    tileSizeMeters: 1.06,
+    tileHeightMeters: 1.06,
+    seamlessWrap: 'mirrored',
+    bumpScale: 0.018,
+    pricePerUnit: 49.0,
+    unit: 'roll',
+    diffuseUrl: '/assets/wallpapers/damask_silver_silk.jpg',
+    previewUrl: '/assets/wallpapers/damask_silver_silk.jpg',
+    source: 'builtin',
+    description: '1.06m × 10m lustrous dove-grey silk jacquard roll with raised platinum damask motifs.',
+  },
+  {
+    id: 'wp_damask_ice_black_gold',
+    name: 'Obsidian Black & Gold Damask',
+    category: 'wallpaper',
+    subcategory: 'classic_damask',
+    type: 'pbr',
+    color: '#1c1f26',
+    secondaryColor: '#cfa64f',
+    roughness: 0.5,
+    metalness: 0.24,
+    tileSizeMeters: 1.06,
+    tileHeightMeters: 1.06,
+    seamlessWrap: 'mirrored',
+    bumpScale: 0.022,
+    pricePerUnit: 58.0,
+    unit: 'roll',
+    diffuseUrl: '/assets/wallpapers/damask_ice_black_gold.jpg',
+    previewUrl: '/assets/wallpapers/damask_ice_black_gold.jpg',
+    source: 'builtin',
+    description: '1.06m × 10m dramatic velvet charcoal roll accented with antique brushed-gold damask.',
+  },
+
   // ==========================================
   // WALLPAPERS (10 Items)
   // ==========================================

@@ -28,9 +28,14 @@ export interface Opening {
 export interface Room {
   id: string;
   name: string; // e.g., "Living Room", "Bedroom", "Kitchen"
-  x: number; // in meters
-  y: number; // in meters
+  x: number; // in meters (interior centroid X)
+  y: number; // in meters (interior centroid Y)
   color?: string;
+  // Stage 16C: Live planar-graph topology metadata
+  polygon?: Point2D[];
+  areaSqm?: number;
+  floorMaterialId?: string;
+  ceilingMaterialId?: string;
 }
 
 export interface PlacedFurniture {

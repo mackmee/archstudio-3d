@@ -45,6 +45,8 @@ import {
 } from 'lucide-react';
 import { OnlineAssetBrowserModal } from './OnlineAssetBrowserModal';
 import { resolveRenderableTextureUrl } from '@/lib/textures';
+import { createSeamlessWallpaperDataUrl } from '@/lib/seamlessTexture';
+import { resolveWallSides } from '@/lib/wallSideResolver';
 
 type SidebarTopTab = 'materials' | 'themes' | 'furniture';
 type ThemesSubTab = 'palettes' | 'styles';
@@ -86,7 +88,9 @@ export const DesignSidebar: React.FC = () => {
   // Materials Sub-state
   const [activeCategory, setActiveCategory] = useState<MaterialCategory>('wallpaper');
   const [wallSide, setWallSide] = useState<'both' | 'left' | 'right'>('both');
-  const [prevTargetType, setPrevTargetType] = useState<string | undefined>(selected3DTarget?.type);
+  const [prevTargetSig, setPrevTargetSig] = useState<string>(
+    `${selected3DTarget?.type || ''}:${selected3DTarget?.id || ''}:${selected3DTarget?.side || ''}`
+  );
 
   // Stage 15: Dedicated Styles & Recommended Color Palettes Sub-state
   const [themesSubTab, setThemesSubTab] = useState<ThemesSubTab>('palettes');
@@ -162,9 +166,10 @@ export const DesignSidebar: React.FC = () => {
     }
   }, [selected3DTarget, isEyeDropperActive, walls, wallSide, floorMaterialId, ceilingMaterialId, language]);
 
-  // Auto-switch tabs when 3D selection changes
-  if (selected3DTarget?.type !== prevTargetType) {
-    setPrevTargetType(selected3DTarget?.type);
+  // Auto-switch tabs & sync exact clicked 3D wall face when 3D selection changes
+  const currentTargetSig = `${selected3DTarget?.type || ''}:${selected3DTarget?.id || ''}:${selected3DTarget?.side || ''}`;
+  if (currentTargetSig !== prevTargetSig) {
+    setPrevTargetSig(currentTargetSig);
 
     if (selected3DTarget?.type === 'furniture') {
       setActiveTab('furniture');
@@ -178,16 +183,18 @@ export const DesignSidebar: React.FC = () => {
         setActiveCategory('flooring');
       } else if (selected3DTarget.type === 'ceiling') {
         setActiveCategory('ceiling');
-      } else if (
-        selected3DTarget.type === 'wall' &&
-        (activeCategory === 'flooring' || activeCategory === 'ceiling')
-      ) {
-        setActiveCategory('wallpaper');
+      } else if (selected3DTarget.type === 'wall') {
+        if (selected3DTarget.side === 'left' || selected3DTarget.side === 'right' || selected3DTarget.side === 'both') {
+          setWallSide(selected3DTarget.side);
+        }
+        if (activeCategory === 'flooring' || activeCategory === 'ceiling') {
+          setActiveCategory('wallpaper');
+        }
       }
     }
   }
 
-  // Selected Wall details
+  // Selected Wall details + Room-Aware Interior/Exterior Side Labels
   const selectedWall =
     selected3DTarget?.type === 'wall' && selected3DTarget.id
       ? walls.find((w) => w.id === selected3DTarget.id) ?? null
@@ -195,6 +202,18 @@ export const DesignSidebar: React.FC = () => {
 
   const currentWallLength = selectedWall
     ? formatMeters(distance(selectedWall.start, selectedWall.end))
+    : null;
+
+  const resolvedWallSides = selectedWall
+    ? resolveWallSides(selectedWall, rooms, walls, language)
+    : null;
+
+  const activeSelectedFaceLabel = resolvedWallSides
+    ? wallSide === 'left'
+      ? resolvedWallSides.leftLabel
+      : wallSide === 'right'
+      ? resolvedWallSides.rightLabel
+      : resolvedWallSides.bothLabel
     : null;
 
   // Derived active surface pill ('wall' | 'floor' | 'ceiling')
@@ -324,34 +343,30 @@ export const DesignSidebar: React.FC = () => {
     );
   };
 
-  // Stage 16: Custom Wallpaper / Tile image upload (.jpg / .png / .webp)
+  // Stage 16C: Auto-Seamless Custom Wallpaper / Tile image upload (.jpg / .png / .webp)
   const handleCustomTextureUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       const rawUrl = typeof reader.result === 'string' ? reader.result : '';
       if (!rawUrl) return;
 
-      const img = new Image();
-      img.onload = () => {
-        const maxSide = 1024;
-        const scale = Math.min(1, maxSide / Math.max(img.width, img.height, 1));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(64, Math.round(img.width * scale));
-        canvas.height = Math.max(64, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        let finalUrl = rawUrl;
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          finalUrl = canvas.toDataURL('image/jpeg', 0.88);
-        }
+      try {
+        const { dataUrl, aspectRatio } = await createSeamlessWallpaperDataUrl(rawUrl, {
+          maxSize: 1024,
+          trimBorders: true,
+          equalizeEdges: true,
+          featherRatio: 0.12,
+        });
 
         const cleanName = file.name.replace(/\.[^/.]+$/, '').slice(0, 36) || 'Custom Texture';
         const targetCategory: MaterialCategory =
           activeCategory === 'paint' ? 'wallpaper' : activeCategory;
         const matId = `custom_tex_${Date.now()}`;
+        const baseTileW = targetCategory === 'flooring' ? 1.0 : 1.06;
+        const baseTileH = Number(Math.max(0.4, Math.min(2.8, baseTileW * aspectRatio)).toFixed(2));
 
         const newMat: MaterialItem = {
           id: matId,
@@ -359,15 +374,20 @@ export const DesignSidebar: React.FC = () => {
           category: targetCategory,
           type: 'pbr',
           color: '#ffffff',
-          roughness: targetCategory === 'flooring' ? 0.42 : 0.72,
-          metalness: 0.03,
-          tileSizeMeters: targetCategory === 'flooring' ? 1.0 : 0.8,
-          pricePerUnit: targetCategory === 'flooring' ? 40 : 35,
+          roughness: targetCategory === 'flooring' ? 0.42 : 0.62,
+          metalness: targetCategory === 'wallpaper' ? 0.08 : 0.03,
+          tileSizeMeters: baseTileW,
+          tileHeightMeters: baseTileH,
+          seamlessWrap: 'mirrored',
+          bumpScale: targetCategory === 'wallpaper' ? 0.016 : 0.01,
+          pricePerUnit: targetCategory === 'flooring' ? 40 : 42,
           unit: targetCategory === 'flooring' ? 'sqm' : 'roll',
           description:
-            language === 'uz' ? 'Yuklangan rasm (PBR tekstura)' : 'Загруженная текстура',
-          diffuseUrl: finalUrl,
-          previewUrl: finalUrl,
+            language === 'uz'
+              ? 'Avto-choksiz (Seamless) yuklangan tekstura'
+              : 'Авто-бесшовная загруженная текстура',
+          diffuseUrl: dataUrl,
+          previewUrl: dataUrl,
           isCustom: true,
           source: 'upload',
         };
@@ -376,10 +396,17 @@ export const DesignSidebar: React.FC = () => {
         setActiveCategory(targetCategory);
         handleSelectMaterial(newMat);
         showFeedback(
-          `${cleanName} ${language === 'uz' ? 'yuklandi va qo‘llandi!' : 'загружено и применено!'}`
+          `${cleanName} ${
+            language === 'uz'
+              ? 'avto-choksiz tayyorlandi va qo‘llandi!'
+              : 'обработано бесшовно и применено!'
+          }`
         );
-      };
-      img.src = rawUrl;
+      } catch {
+        showFeedback(
+          language === 'uz' ? 'Rasmni qayta ishlashda xatolik.' : 'Ошибка обработки изображения.'
+        );
+      }
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -708,42 +735,64 @@ export const DesignSidebar: React.FC = () => {
                 </button>
               </div>
 
-              {/* Conditional Wall Side Selector (only when a specific 3D wall is clicked) OR Slim 1-Line Hint */}
-              {selectedWall ? (
-                <div className="flex rounded-lg bg-white dark:bg-slate-900 p-0.5 border border-slate-200 dark:border-slate-800 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setWallSide('both')}
-                    className={`flex-1 py-1 rounded-md font-semibold transition cursor-pointer ${
-                      wallSide === 'both'
-                        ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {language === 'uz' ? 'Ikkala tomon' : 'Обе стороны'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWallSide('left')}
-                    className={`flex-1 py-1 rounded-md font-semibold transition cursor-pointer ${
-                      wallSide === 'left'
-                        ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {language === 'uz' ? 'A-Tomon (+Z)' : 'Сторона А'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWallSide('right')}
-                    className={`flex-1 py-1 rounded-md font-semibold transition cursor-pointer ${
-                      wallSide === 'right'
-                        ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {language === 'uz' ? 'B-Tomon (-Z)' : 'Сторона Б'}
-                  </button>
+              {/* Room-Aware Wall Face Selector (Ichki / Tashqi tomon or Room A / Room B) */}
+              {selectedWall && resolvedWallSides ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-500 dark:text-slate-400 font-medium shrink-0">
+                      {getTranslation(language, 'selectedFacePrefix')}
+                    </span>
+                    <span className="font-bold text-cyan-700 dark:text-cyan-300 truncate">
+                      {activeSelectedFaceLabel}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 rounded-lg bg-white dark:bg-slate-900 p-0.5 border border-slate-200 dark:border-slate-800 text-[10px] gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWallSide('left');
+                        setSelected3DTarget({ type: 'wall', id: selectedWall.id, side: 'left' });
+                      }}
+                      title={resolvedWallSides.leftLabel}
+                      className={`py-1 px-1 rounded-md font-semibold transition truncate cursor-pointer ${
+                        wallSide === 'left'
+                          ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {resolvedWallSides.leftShortLabel}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWallSide('right');
+                        setSelected3DTarget({ type: 'wall', id: selectedWall.id, side: 'right' });
+                      }}
+                      title={resolvedWallSides.rightLabel}
+                      className={`py-1 px-1 rounded-md font-semibold transition truncate cursor-pointer ${
+                        wallSide === 'right'
+                          ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {resolvedWallSides.rightShortLabel}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWallSide('both');
+                        setSelected3DTarget({ type: 'wall', id: selectedWall.id, side: 'both' });
+                      }}
+                      title={resolvedWallSides.bothLabel}
+                      className={`py-1 px-1 rounded-md font-semibold transition truncate cursor-pointer ${
+                        wallSide === 'both'
+                          ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {resolvedWallSides.bothLabel}
+                    </button>
+                  </div>
                 </div>
               ) : (
                 !selected3DTarget && (

@@ -388,6 +388,7 @@ export const translations = {
     cc0CatModels3D: 'Real 3D Mebellar',
     cc0ApplyTextureBtn: 'Qo‘llash (PBR)',
     cc0PlaceModelBtn: 'Sahnaga qo‘yish',
+    selectedFacePrefix: 'Tanlangan:',
 
     // 3D Design Sidebar
     tabMaterials: 'Materiallar',
@@ -450,8 +451,8 @@ export const translations = {
     colGrossArea: 'Yalpi Maydon',
     colCutouts: 'O‘ymalar Chegirmasi',
     colNetFaceArea: 'Sof Maydon',
-    colSideA: 'A-Tomon (+Z)',
-    colSideB: 'B-Tomon (-Z)',
+    colSideA: 'Ichki tomon',
+    colSideB: 'Tashqi tomon',
     unitRoll: 'rulon',
     unitLiter: 'litr',
     unitSqm: 'm²',
@@ -982,6 +983,7 @@ export const translations = {
     cc0CatModels3D: 'Реальные 3D Модели',
     cc0ApplyTextureBtn: 'Применить (PBR)',
     cc0PlaceModelBtn: 'Поставить в сцену',
+    selectedFacePrefix: 'Выбрано:',
 
     // 3D Design Sidebar
     tabMaterials: 'Материалы',
@@ -1044,8 +1046,8 @@ export const translations = {
     colGrossArea: 'Общая Площадь',
     colCutouts: 'Вычет Проемов',
     colNetFaceArea: 'Чистая Площадь',
-    colSideA: 'Сторона А (+Z)',
-    colSideB: 'Сторона Б (-Z)',
+    colSideA: 'Внутренняя сторона',
+    colSideB: 'Наружная сторона',
     unitRoll: 'рулон',
     unitLiter: 'литр',
     unitSqm: 'м²',
@@ -1206,6 +1208,10 @@ export function getTranslation(language: Language, key: TranslationKey): string 
  * Material names dictionary for UZ and RU.
  */
 export const materialNames: Record<string, { uz: string; ru: string }> = {
+  wp_damask_pearl_silver: { uz: 'Klassik Marvarid-Kumush Damask (1.06m)', ru: 'Классический Жемчужно-Серебряный Дамаск' },
+  wp_damask_navy_cream: { uz: 'Qirollik Moviy va Qaymoq Damask (1.06m)', ru: 'Королевский Синий и Кремовый Дамаск' },
+  wp_damask_silver_silk: { uz: 'Platina Kumush Ipak Damask (1.06m)', ru: 'Платиновый Серебряный Шёлковый Дамаск' },
+  wp_damask_ice_black_gold: { uz: 'Qora Baxmal va Oltin Damask (1.06m)', ru: 'Чёрный Бархат и Золотой Дамаск' },
   wp_linen_beige: { uz: 'Iliq Zig‘ir Mato (Linen Beige)', ru: 'Теплый Бежевый Лен' },
   wp_vertical_stripes: { uz: 'Zamonaviy Tik Chiziqlar', ru: 'Современные Вертикальные Полосы' },
   wp_sage_botanical: { uz: 'Mavrak Botanika Barglari', ru: 'Ботанический Шалфей' },

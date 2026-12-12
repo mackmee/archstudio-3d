@@ -579,13 +579,33 @@ export const FloorplanCanvas: React.FC = () => {
       ctx.restore();
     });
 
-    // 5. Draw Room Label Markers with Calculated Area (m²)
+    // 5. Draw Room Polygons & Label Markers with Live Calculated Area (m²)
     rooms.forEach((room) => {
       const isSelected = selectedId === room.id;
       const rx = room.x * pixelsPerMeter;
       const ry = room.y * pixelsPerMeter;
 
-      const areaSqm = estimateRoomArea(room, walls);
+      // Subtle translucent live room polygon fill when planar-graph polygon is available
+      if (room.polygon && room.polygon.length >= 3) {
+        ctx.save();
+        ctx.beginPath();
+        room.polygon.forEach((pt, idx) => {
+          const px = pt.x * pixelsPerMeter;
+          const py = pt.y * pixelsPerMeter;
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.fillStyle = room.color || (isSelected ? '#0ea5e9' : '#10b981');
+        ctx.globalAlpha = isSelected ? (isLight ? 0.16 : 0.14) : (isLight ? 0.08 : 0.06);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const areaSqm =
+        typeof room.areaSqm === 'number' && room.areaSqm > 0
+          ? Number(room.areaSqm.toFixed(1))
+          : estimateRoomArea(room, walls);
       const displayText = `${room.name} · ${areaSqm} m²`;
 
       ctx.save();

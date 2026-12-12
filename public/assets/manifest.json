@@ -1,0 +1,104 @@
+{
+  "generatedAt": "2026-12-12T04:14:00.625Z",
+  "source": "Poly Haven CC0 (https://polyhaven.com)",
+  "textures": {
+    "floor_natural_oak": {
+      "polyHavenId": "laminate_floor_02",
+      "diffuseUrl": "/assets/textures/laminate_floor_02/diffuse.jpg",
+      "normalUrl": "/assets/textures/laminate_floor_02/normal.jpg",
+      "roughnessUrl": "/assets/textures/laminate_floor_02/roughness.jpg"
+    },
+    "floor_oak_chevron": {
+      "polyHavenId": "laminate_floor_02",
+      "diffuseUrl": "/assets/textures/laminate_floor_02/diffuse.jpg",
+      "normalUrl": "/assets/textures/laminate_floor_02/normal.jpg",
+      "roughnessUrl": "/assets/textures/laminate_floor_02/roughness.jpg"
+    },
+    "floor_walnut_herringbone": {
+      "polyHavenId": "wood_floor",
+      "diffuseUrl": "/assets/textures/wood_floor/diffuse.jpg",
+      "normalUrl": "/assets/textures/wood_floor/normal.jpg",
+      "roughnessUrl": "/assets/textures/wood_floor/roughness.jpg"
+    },
+    "floor_carrara_marble": {
+      "polyHavenId": "marble_01",
+      "diffuseUrl": "/assets/textures/marble_01/diffuse.jpg",
+      "normalUrl": "/assets/textures/marble_01/normal.jpg",
+      "roughnessUrl": "/assets/textures/marble_01/roughness.jpg"
+    },
+    "floor_calacatta_gold": {
+      "polyHavenId": "marble_01",
+      "diffuseUrl": "/assets/textures/marble_01/diffuse.jpg",
+      "normalUrl": "/assets/textures/marble_01/normal.jpg",
+      "roughnessUrl": "/assets/textures/marble_01/roughness.jpg"
+    },
+    "floor_warm_travertine": {
+      "polyHavenId": "fabric_pattern_07",
+      "diffuseUrl": "/assets/textures/fabric_pattern_07/diffuse.jpg",
+      "normalUrl": "/assets/textures/fabric_pattern_07/normal.jpg",
+      "roughnessUrl": "/assets/textures/fabric_pattern_07/roughness.jpg"
+    },
+    "floor_light_concrete": {
+      "polyHavenId": "concrete_floor_worn_001",
+      "diffuseUrl": "/assets/textures/concrete_floor_worn_001/diffuse.jpg",
+      "normalUrl": "/assets/textures/concrete_floor_worn_001/normal.jpg",
+      "roughnessUrl": "/assets/textures/concrete_floor_worn_001/roughness.jpg"
+    },
+    "wp_concrete_loft": {
+      "polyHavenId": "concrete_floor_worn_001",
+      "diffuseUrl": "/assets/textures/concrete_floor_worn_001/diffuse.jpg",
+      "normalUrl": "/assets/textures/concrete_floor_worn_001/normal.jpg",
+      "roughnessUrl": "/assets/textures/concrete_floor_worn_001/roughness.jpg"
+    },
+    "wp_exposed_brick": {
+      "polyHavenId": "red_brick",
+      "diffuseUrl": "/assets/textures/red_brick/diffuse.jpg",
+      "normalUrl": "/assets/textures/red_brick/normal.jpg",
+      "roughnessUrl": "/assets/textures/red_brick/roughness.jpg"
+    },
+    "wp_venetian_plaster": {
+      "polyHavenId": "beige_wall_001",
+      "diffuseUrl": "/assets/textures/beige_wall_001/diffuse.jpg",
+      "normalUrl": "/assets/textures/beige_wall_001/normal.jpg",
+      "roughnessUrl": "/assets/textures/beige_wall_001/roughness.jpg"
+    },
+    "wp_linen_beige": {
+      "polyHavenId": "beige_wall_001",
+      "diffuseUrl": "/assets/textures/beige_wall_001/diffuse.jpg",
+      "normalUrl": "/assets/textures/beige_wall_001/normal.jpg",
+      "roughnessUrl": "/assets/textures/beige_wall_001/roughness.jpg"
+    },
+    "floor_slate_tile": {
+      "polyHavenId": "stone_tiles_02",
+      "diffuseUrl": "/assets/textures/stone_tiles_02/diffuse.jpg",
+      "normalUrl": "/assets/textures/stone_tiles_02/normal.jpg",
+      "roughnessUrl": "/assets/textures/stone_tiles_02/roughness.jpg"
+    }
+  },
+  "models": {
+    "furn_armchair": {
+      "polyHavenId": "sofa_02",
+      "modelUrl": "/assets/models/sofa_02/sofa_02_1k.gltf"
+    },
+    "furn_sofa_3seater": {
+      "polyHavenId": "sofa_03",
+      "modelUrl": "/assets/models/sofa_03/sofa_03_1k.gltf"
+    },
+    "furn_coffee_table": {
+      "polyHavenId": "wooden_table_02",
+      "modelUrl": "/assets/models/wooden_table_02/wooden_table_02_1k.gltf"
+    },
+    "furn_floor_lamp": {
+      "polyHavenId": "Lantern_01",
+      "modelUrl": "/assets/models/Lantern_01/Lantern_01_1k.gltf"
+    },
+    "furn_potted_plant": {
+      "polyHavenId": "grass_medium_01",
+      "modelUrl": "/assets/models/grass_medium_01/grass_medium_01_1k.gltf"
+    },
+    "furn_olive_tree": {
+      "polyHavenId": "grass_medium_01",
+      "modelUrl": "/assets/models/grass_medium_01/grass_medium_01_1k.gltf"
+    }
+  }
+}

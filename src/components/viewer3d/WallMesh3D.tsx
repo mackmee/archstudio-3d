@@ -344,9 +344,18 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
   onFacePointerOut,
   onFaceClick,
 }) => {
-  // Real PBR / Procedural texture maps for Face A and Face B
-  const pbrA = usePbrMaterialMaps(matA, box.width, box.height);
-  const pbrB = usePbrMaterialMaps(matB, box.width, box.height);
+  // Continuous world-space UV origin along the wall so damask patterns NEVER break around doors/windows
+  const uvOffsetA = useMemo(
+    () => ({
+      uMeters: Math.max(0, box.x - box.width / 2),
+      vMeters: Math.max(0, box.y - box.height / 2),
+    }),
+    [box.x, box.y, box.width, box.height]
+  );
+
+  // Real PBR / Procedural texture maps for Face A (+Z) and Face B (-Z)
+  const pbrA = usePbrMaterialMaps(matA, box.width, box.height, uvOffsetA);
+  const pbrB = usePbrMaterialMaps(matB, box.width, box.height, uvOffsetA);
 
   // Construct 6-material array:
   // 0: +X, 1: -X, 2: +Y (top), 3: -Y (bottom), 4: +Z (Side A / Left), 5: -Z (Side B / Right)
@@ -385,6 +394,8 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
       map: pbrA.map,
       normalMap: pbrA.normalMap,
       roughnessMap: pbrA.roughnessMap,
+      bumpMap: pbrA.bumpMap,
+      bumpScale: pbrA.bumpScale,
       color: pbrA.isRealPbr ? '#ffffff' : matA.color,
       roughness: pbrA.roughnessMap ? 1.0 : matA.roughness,
       metalness: matA.metalness,
@@ -400,6 +411,8 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
       map: pbrB.map,
       normalMap: pbrB.normalMap,
       roughnessMap: pbrB.roughnessMap,
+      bumpMap: pbrB.bumpMap,
+      bumpScale: pbrB.bumpScale,
       color: pbrB.isRealPbr ? '#ffffff' : matB.color,
       roughness: pbrB.roughnessMap ? 1.0 : matB.roughness,
       metalness: matB.metalness,
@@ -456,13 +469,14 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
         receiveShadow
         onPointerMove={(e) => {
           e.stopPropagation();
-          if (e.faceIndex !== undefined) {
-            // BoxGeometry faces: 8, 9 are +Z (Side A / Left); 10, 11 are -Z (Side B / Right)
-            if (e.faceIndex === 8 || e.faceIndex === 9) {
-              onFacePointerMove('left');
-            } else if (e.faceIndex === 10 || e.faceIndex === 11) {
-              onFacePointerMove('right');
-            }
+          // Use raycast face normal (+Z is Side A / left, -Z is Side B / right) with faceIndex fallback
+          const nz = e.face?.normal?.z;
+          if (nz !== undefined && Math.abs(nz) > 0.5) {
+            onFacePointerMove(nz > 0 ? 'left' : 'right');
+          } else if (e.faceIndex === 8 || e.faceIndex === 9) {
+            onFacePointerMove('left');
+          } else if (e.faceIndex === 10 || e.faceIndex === 11) {
+            onFacePointerMove('right');
           }
         }}
         onPointerOut={(e) => {
@@ -471,16 +485,17 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
         }}
         onClick={(e) => {
           e.stopPropagation();
-          if (e.faceIndex !== undefined) {
-            if (e.faceIndex === 8 || e.faceIndex === 9) {
-              onFaceClick('left');
-            } else if (e.faceIndex === 10 || e.faceIndex === 11) {
-              onFaceClick('right');
-            } else {
-              onFaceClick('left');
-            }
-          } else {
+          const nz = e.face?.normal?.z;
+          if (nz !== undefined && Math.abs(nz) > 0.5) {
+            onFaceClick(nz > 0 ? 'left' : 'right');
+          } else if (e.faceIndex === 8 || e.faceIndex === 9) {
             onFaceClick('left');
+          } else if (e.faceIndex === 10 || e.faceIndex === 11) {
+            onFaceClick('right');
+          } else {
+            // Clicked on top/end edge — resolve nearest face relative to camera position
+            const localCam = e.object.worldToLocal(e.camera.position.clone());
+            onFaceClick(localCam.z >= 0 ? 'left' : 'right');
           }
         }}
       >

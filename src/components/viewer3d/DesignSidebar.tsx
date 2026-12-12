@@ -87,6 +87,7 @@ export const DesignSidebar: React.FC = () => {
 
   // Materials Sub-state
   const [activeCategory, setActiveCategory] = useState<MaterialCategory>('wallpaper');
+  const [wallpaperSubFilter, setWallpaperSubFilter] = useState<'all' | 'classic_damask' | 'modern'>('all');
   const [wallSide, setWallSide] = useState<'both' | 'left' | 'right'>('both');
   const [prevTargetSig, setPrevTargetSig] = useState<string>(
     `${selected3DTarget?.type || ''}:${selected3DTarget?.id || ''}:${selected3DTarget?.side || ''}`
@@ -459,7 +460,15 @@ export const DesignSidebar: React.FC = () => {
 
   // Subscribe to customMaterials so list refreshes immediately when user uploads/imports textures
   void customMaterials;
-  const categoryMaterials = getMaterialsByCategory(activeCategory);
+  const rawCategoryMaterials = getMaterialsByCategory(activeCategory);
+  const categoryMaterials =
+    activeCategory === 'wallpaper' && wallpaperSubFilter !== 'all'
+      ? rawCategoryMaterials.filter((m) =>
+          m.isCustom
+            ? wallpaperSubFilter === 'modern'
+            : (m.subcategory || 'modern') === wallpaperSubFilter
+        )
+      : rawCategoryMaterials;
   const filteredFurniture = getFurnitureByCategory(furnitureCategory);
 
   const fabricColorPresets = [
@@ -846,6 +855,32 @@ export const DesignSidebar: React.FC = () => {
                 <span>{getTranslation(language, 'openOnlineLibraryShort')}</span>
               </button>
             </div>
+
+            {/* Wallpaper Subcategory Filter Pills (Barchasi | Klassik Damask | Zamonaviy) */}
+            {activeCategory === 'wallpaper' && (
+              <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 flex items-center gap-1.5 shrink-0">
+                {(
+                  [
+                    { id: 'all', label: getTranslation(language, 'wpSubAll') },
+                    { id: 'classic_damask', label: getTranslation(language, 'wpSubClassicDamask') },
+                    { id: 'modern', label: getTranslation(language, 'wpSubModern') },
+                  ] as const
+                ).map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setWallpaperSubFilter(sub.id)}
+                    className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer truncate ${
+                      wallpaperSubFilter === sub.id
+                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40 shadow-2xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Tall, Unobstructed Scrollable Material Cards */}
             <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">

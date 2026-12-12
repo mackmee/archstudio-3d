@@ -389,6 +389,9 @@ export const translations = {
     cc0ApplyTextureBtn: 'Qo‘llash (PBR)',
     cc0PlaceModelBtn: 'Sahnaga qo‘yish',
     selectedFacePrefix: 'Tanlangan:',
+    wpSubAll: 'Barchasi',
+    wpSubClassicDamask: 'Klassik Damask',
+    wpSubModern: 'Zamonaviy',
 
     // 3D Design Sidebar
     tabMaterials: 'Materiallar',
@@ -984,6 +987,9 @@ export const translations = {
     cc0ApplyTextureBtn: 'Применить (PBR)',
     cc0PlaceModelBtn: 'Поставить в сцену',
     selectedFacePrefix: 'Выбрано:',
+    wpSubAll: 'Все',
+    wpSubClassicDamask: 'Классик Дамаск',
+    wpSubModern: 'Современные',
 
     // 3D Design Sidebar
     tabMaterials: 'Материалы',
@@ -1212,6 +1218,12 @@ export const materialNames: Record<string, { uz: string; ru: string }> = {
   wp_damask_navy_cream: { uz: 'Qirollik Moviy va Qaymoq Damask (1.06m)', ru: 'Королевский Синий и Кремовый Дамаск' },
   wp_damask_silver_silk: { uz: 'Platina Kumush Ipak Damask (1.06m)', ru: 'Платиновый Серебряный Шёлковый Дамаск' },
   wp_damask_ice_black_gold: { uz: 'Qora Baxmal va Oltin Damask (1.06m)', ru: 'Чёрный Бархат и Золотой Дамаск' },
+  wp_real_leaf_silk_beige: { uz: 'Kumush-Bej Ipak Barglar', ru: 'Шёлковые листья (Беж и Серебро)' },
+  wp_real_blue_roses_baroque: { uz: 'Moviy Atirgul & Qirollik Barokko', ru: 'Королевское Барокко (Голубые розы)' },
+  wp_real_damask_pearl_graphite: { uz: 'Oq Marvarid & Grafit Damask', ru: 'Жемчужно-графитовый Дамаск' },
+  wp_real_champagne_filigree: { uz: 'Shampan & Oltin Filigran', ru: 'Шампань и Золотая Филигрань' },
+  wp_real_leaf_silk_blue: { uz: 'Moviy-Kulrang Ipak Barglar', ru: 'Шёлковые листья (Серо-голубой)' },
+  wp_real_ice_champagne_damask: { uz: 'Muzrang & Shampan Tilla Damask', ru: 'Ледяной голубой и Шампань Дамаск' },
   wp_linen_beige: { uz: 'Iliq Zig‘ir Mato (Linen Beige)', ru: 'Теплый Бежевый Лен' },
   wp_vertical_stripes: { uz: 'Zamonaviy Tik Chiziqlar', ru: 'Современные Вертикальные Полосы' },
   wp_sage_botanical: { uz: 'Mavrak Botanika Barglari', ru: 'Ботанический Шалфей' },

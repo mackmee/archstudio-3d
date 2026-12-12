@@ -7,11 +7,13 @@ import { formatPrice } from '@/lib/currency';
 import { getTranslation, materialNames, furnitureNames } from '@/lib/i18n';
 import {
   MaterialCategory,
+  FlooringCategory,
   MaterialItem,
   WallpaperColorFamily,
   getMaterialsByCategory,
   getMaterialById,
 } from '@/data/materials';
+import { isWetRoomName } from '@/lib/roomTopology';
 import {
   DESIGN_STYLES,
   COLOR_PALETTES,
@@ -43,6 +45,8 @@ import {
   Layers,
   Globe,
   ImagePlus,
+  Droplets,
+  AlertTriangle,
 } from 'lucide-react';
 import { OnlineAssetBrowserModal } from './OnlineAssetBrowserModal';
 import { resolveRenderableTextureUrl } from '@/lib/textures';
@@ -68,6 +72,8 @@ export const DesignSidebar: React.FC = () => {
     view3dSettings,
     floorMaterialId,
     setFloorMaterial,
+    setRoomFloorMaterial,
+    applyFloorMaterialToAllRooms,
     ceilingMaterialId,
     setCeilingMaterial,
     customMaterials,
@@ -90,9 +96,10 @@ export const DesignSidebar: React.FC = () => {
   const [activeCategory, setActiveCategory] = useState<MaterialCategory>('wallpaper');
   const [wallpaperSubFilter, setWallpaperSubFilter] = useState<'all' | 'classic_damask' | 'modern'>('all');
   const [colorFamilyFilter, setColorFamilyFilter] = useState<'all' | WallpaperColorFamily>('all');
+  const [flooringSubFilter, setFlooringSubFilter] = useState<'all' | FlooringCategory>('all');
   const [wallSide, setWallSide] = useState<'both' | 'left' | 'right'>('both');
   const [prevTargetSig, setPrevTargetSig] = useState<string>(
-    `${selected3DTarget?.type || ''}:${selected3DTarget?.id || ''}:${selected3DTarget?.side || ''}`
+    `${selected3DTarget?.type || ''}:${selected3DTarget?.id || ''}:${selected3DTarget?.side || ''}:${selected3DTarget?.roomId || ''}`
   );
 
   // Stage 15: Dedicated Styles & Recommended Color Palettes Sub-state
@@ -117,8 +124,13 @@ export const DesignSidebar: React.FC = () => {
     };
   }, []);
 
-  // Active room for "Apply to Room" feature
-  const activeTargetRoomId = view3dSettings.focusedRoomId || selectedRoomToApply || (rooms[0]?.id ?? '');
+  // Active room for "Apply to Room" & per-room 3D floor editing
+  const activeTargetRoomId =
+    (selected3DTarget?.type === 'floor' && selected3DTarget.roomId) ||
+    selectedRoomToApply ||
+    view3dSettings.focusedRoomId ||
+    (rooms[0]?.id ?? '');
+  const activeTargetRoom = rooms.find((r) => r.id === activeTargetRoomId) ?? null;
 
   // Furniture Sub-state
   const [furnitureCategory, setFurnitureCategory] = useState<FurnitureCategory | 'all'>('all');
@@ -144,7 +156,10 @@ export const DesignSidebar: React.FC = () => {
         }
       }
     } else if (selected3DTarget.type === 'floor') {
-      sampledMatId = floorMaterialId;
+      const clickedRoom = selected3DTarget.roomId
+        ? rooms.find((r) => r.id === selected3DTarget.roomId)
+        : null;
+      sampledMatId = clickedRoom?.floorMaterialId || floorMaterialId;
     } else if (selected3DTarget.type === 'ceiling') {
       sampledMatId = ceilingMaterialId;
     }
@@ -167,10 +182,10 @@ export const DesignSidebar: React.FC = () => {
         clearTimeout(t2);
       };
     }
-  }, [selected3DTarget, isEyeDropperActive, walls, wallSide, floorMaterialId, ceilingMaterialId, language]);
+  }, [selected3DTarget, isEyeDropperActive, walls, rooms, wallSide, floorMaterialId, ceilingMaterialId, language]);
 
-  // Auto-switch tabs & sync exact clicked 3D wall face when 3D selection changes
-  const currentTargetSig = `${selected3DTarget?.type || ''}:${selected3DTarget?.id || ''}:${selected3DTarget?.side || ''}`;
+  // Auto-switch tabs & sync exact clicked 3D wall face / room floor when 3D selection changes
+  const currentTargetSig = `${selected3DTarget?.type || ''}:${selected3DTarget?.id || ''}:${selected3DTarget?.side || ''}:${selected3DTarget?.roomId || ''}`;
   if (currentTargetSig !== prevTargetSig) {
     setPrevTargetSig(currentTargetSig);
 
@@ -184,6 +199,9 @@ export const DesignSidebar: React.FC = () => {
       setActiveTab('materials');
       if (selected3DTarget.type === 'floor') {
         setActiveCategory('flooring');
+        if (selected3DTarget.roomId) {
+          setSelectedRoomToApply(selected3DTarget.roomId);
+        }
       } else if (selected3DTarget.type === 'ceiling') {
         setActiveCategory('ceiling');
       } else if (selected3DTarget.type === 'wall') {
@@ -240,7 +258,7 @@ export const DesignSidebar: React.FC = () => {
         setActiveCategory('wallpaper');
       }
     } else if (surface === 'floor') {
-      setSelected3DTarget({ type: 'floor' });
+      setSelected3DTarget({ type: 'floor', roomId: activeTargetRoomId || undefined });
       setActiveCategory('flooring');
     } else {
       setSelected3DTarget({ type: 'ceiling' });
@@ -251,7 +269,7 @@ export const DesignSidebar: React.FC = () => {
   const handleSelectCategory = (catId: MaterialCategory) => {
     setActiveCategory(catId);
     if (catId === 'flooring') {
-      setSelected3DTarget({ type: 'floor' });
+      setSelected3DTarget({ type: 'floor', roomId: activeTargetRoomId || undefined });
     } else if (catId === 'ceiling') {
       setSelected3DTarget({ type: 'ceiling' });
     } else if (selected3DTarget?.type === 'floor' || selected3DTarget?.type === 'ceiling') {
@@ -265,10 +283,19 @@ export const DesignSidebar: React.FC = () => {
       ? furniture.find((f) => f.id === selected3DTarget.id)
       : null;
 
-  // Active material ID for current selection
+  // Active material ID for current selection (per-room when floor is selected!)
+  const activeRoomFloorMaterialId =
+    activeTargetRoom?.floorMaterialId || floorMaterialId;
+  const activeRoomFloorMat = getMaterialById(activeRoomFloorMaterialId);
+  const showWetRoomFloorWarning =
+    activeSurfaceType === 'floor' &&
+    Boolean(activeTargetRoom) &&
+    isWetRoomName(activeTargetRoom!.name) &&
+    !activeRoomFloorMat.waterproof;
+
   const currentActiveMaterialId: string | null =
     activeSurfaceType === 'floor'
-      ? floorMaterialId
+      ? activeRoomFloorMaterialId
       : activeSurfaceType === 'ceiling'
       ? ceilingMaterialId
       : selectedWall
@@ -281,7 +308,20 @@ export const DesignSidebar: React.FC = () => {
 
   const handleSelectMaterial = (item: MaterialItem) => {
     if (item.category === 'flooring') {
-      setFloorMaterial(item.id);
+      if (activeTargetRoomId) {
+        setRoomFloorMaterial(activeTargetRoomId, item.id);
+        setSelected3DTarget({ type: 'floor', roomId: activeTargetRoomId });
+        const rName = activeTargetRoom?.name || '';
+        const mName = materialNames[item.id]?.[language] || item.name;
+        showFeedback(
+          language === 'uz'
+            ? `${rName}: ${mName}`
+            : `${rName}: ${mName}`,
+          2600
+        );
+      } else {
+        setFloorMaterial(item.id);
+      }
     } else if (item.category === 'ceiling') {
       setCeilingMaterial(item.id);
     } else if (selected3DTarget?.type === 'wall' && selectedWall) {
@@ -474,6 +514,11 @@ export const DesignSidebar: React.FC = () => {
           const matchesColor =
             colorFamilyFilter === 'all' || m.colorFamily === colorFamilyFilter;
           return matchesSub && matchesColor;
+        })
+      : activeCategory === 'flooring'
+      ? rawCategoryMaterials.filter((m) => {
+          if (flooringSubFilter === 'all') return true;
+          return m.flooringCategory === flooringSubFilter;
         })
       : rawCategoryMaterials;
   const filteredFurniture = getFurnitureByCategory(furnitureCategory);
@@ -697,7 +742,13 @@ export const DesignSidebar: React.FC = () => {
                 {rooms.length > 0 && (
                   <select
                     value={activeTargetRoomId}
-                    onChange={(e) => setSelectedRoomToApply(e.target.value)}
+                    onChange={(e) => {
+                      const nextRid = e.target.value;
+                      setSelectedRoomToApply(nextRid);
+                      if (activeSurfaceType === 'floor') {
+                        setSelected3DTarget({ type: 'floor', roomId: nextRid });
+                      }
+                    }}
                     className="flex-1 min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-[11px] py-1.5 px-2.5 text-slate-800 dark:text-slate-200 font-semibold focus:outline-none focus:ring-1 focus:ring-cyan-500"
                   >
                     {rooms.map((r) => (
@@ -712,6 +763,20 @@ export const DesignSidebar: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
+                      if (activeSurfaceType === 'floor') {
+                        if (activeTargetRoomId) {
+                          setRoomFloorMaterial(activeTargetRoomId, activeRoomFloorMaterialId);
+                          setSelected3DTarget({ type: 'floor', roomId: activeTargetRoomId });
+                          const rObj = rooms.find((r) => r.id === activeTargetRoomId);
+                          showFeedback(
+                            language === 'uz'
+                              ? `${rObj?.name || 'Xona'} poliga qo‘llandi!`
+                              : `Применено к полу: ${rObj?.name || 'Комната'}!`,
+                            2800
+                          );
+                        }
+                        return;
+                      }
                       const matToApply = resolveWallMaterialForBatch();
                       if (activeTargetRoomId) {
                         const updatedCount = applyMaterialToRoom(activeTargetRoomId, matToApply);
@@ -725,7 +790,11 @@ export const DesignSidebar: React.FC = () => {
                       }
                     }}
                     className="py-1.5 px-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-700 dark:text-cyan-300 border border-cyan-500/35 text-[11px] font-bold transition shrink-0 cursor-pointer"
-                    title={getTranslation(language, 'paintRoomOnlyBtn')}
+                    title={
+                      activeSurfaceType === 'floor'
+                        ? getTranslation(language, 'applyFloorRoomOnly')
+                        : getTranslation(language, 'paintRoomOnlyBtn')
+                    }
                   >
                     {getTranslation(language, 'applyThisRoomShort')}
                   </button>
@@ -734,6 +803,15 @@ export const DesignSidebar: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
+                    if (activeSurfaceType === 'floor') {
+                      applyFloorMaterialToAllRooms(activeRoomFloorMaterialId);
+                      showFeedback(
+                        language === 'uz'
+                          ? 'Barcha xonalar poliga muvaffaqiyatli qo‘llandi!'
+                          : 'Успешно применено к полам всех комнат!'
+                      );
+                      return;
+                    }
                     const matToApply = resolveWallMaterialForBatch();
                     applyMaterialToAllWalls(matToApply);
                     showFeedback(
@@ -745,11 +823,27 @@ export const DesignSidebar: React.FC = () => {
                   className={`${
                     rooms.length > 0 ? 'shrink-0' : 'flex-1'
                   } py-1.5 px-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] font-bold transition cursor-pointer`}
-                  title={getTranslation(language, 'applyToAllWallsBtn')}
+                  title={
+                    activeSurfaceType === 'floor'
+                      ? getTranslation(language, 'applyFloorAllRooms')
+                      : getTranslation(language, 'applyToAllWallsBtn')
+                  }
                 >
                   {getTranslation(language, 'applyAllShort')}
                 </button>
               </div>
+
+              {/* Active Per-Room Floor Badge when Floor mode is active */}
+              {activeSurfaceType === 'floor' && activeTargetRoom && (
+                <div className="flex items-center justify-between gap-2 text-[11px] bg-cyan-500/10 border border-cyan-500/25 rounded-lg px-2.5 py-1">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium shrink-0">
+                    {getTranslation(language, 'selectedFacePrefix')}
+                  </span>
+                  <span className="font-bold text-cyan-700 dark:text-cyan-300 truncate">
+                    {getTranslation(language, 'surfaceFloorShort')} ({activeTargetRoom.name})
+                  </span>
+                </div>
+              )}
 
               {/* Room-Aware Wall Face Selector (Ichki / Tashqi tomon or Room A / Room B) */}
               {selectedWall && resolvedWallSides ? (
@@ -926,6 +1020,70 @@ export const DesignSidebar: React.FC = () => {
               </div>
             )}
 
+            {/* Stage 17: 7-Category Real Tashkent Flooring Filter Pills + Wet-Room Suitability Tip */}
+            {activeCategory === 'flooring' && (
+              <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 space-y-2 shrink-0">
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                  {(
+                    [
+                      { id: 'all', label: getTranslation(language, 'floorCatAll'), waterproof: false },
+                      { id: 'kafel', label: getTranslation(language, 'floorCatKafel'), waterproof: true },
+                      { id: 'laminat', label: getTranslation(language, 'floorCatLaminat'), waterproof: false },
+                      { id: 'archa', label: getTranslation(language, 'floorCatArcha'), waterproof: false },
+                      { id: 'spc', label: getTranslation(language, 'floorCatSpc'), waterproof: true },
+                      { id: 'parket', label: getTranslation(language, 'floorCatParket'), waterproof: false },
+                      { id: 'linoleum', label: getTranslation(language, 'floorCatLinoleum'), waterproof: true },
+                      { id: 'kovrolin', label: getTranslation(language, 'floorCatKovrolin'), waterproof: false },
+                    ] as Array<{ id: 'all' | FlooringCategory; label: string; waterproof: boolean }>
+                  ).map((fCat) => (
+                    <button
+                      key={fCat.id}
+                      type="button"
+                      onClick={() => setFlooringSubFilter(fCat.id)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border whitespace-nowrap transition flex items-center gap-1 cursor-pointer shrink-0 ${
+                        flooringSubFilter === fCat.id
+                          ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/40 shadow-2xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <span>{fCat.label}</span>
+                      {fCat.waterproof && (
+                        <Droplets className="w-2.5 h-2.5 text-sky-500 shrink-0" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Smart Wet-Room Suitability Tip (Bathroom / Sanuzel) */}
+                {showWetRoomFloorWarning && (
+                  <div className="rounded-lg bg-amber-500/12 border border-amber-500/35 px-2.5 py-2 flex items-start gap-2 text-[10px] text-amber-800 dark:text-amber-200">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <p className="font-semibold leading-snug">
+                        {getTranslation(language, 'wetRoomSuitabilityTip')}
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setFlooringSubFilter('kafel')}
+                          className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 font-bold text-amber-900 dark:text-amber-100 transition cursor-pointer"
+                        >
+                          {getTranslation(language, 'floorCatKafel')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFlooringSubFilter('spc')}
+                          className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 font-bold text-sky-900 dark:text-sky-100 transition cursor-pointer"
+                        >
+                          {getTranslation(language, 'floorCatSpc')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Tall, Unobstructed Scrollable Material Cards */}
             <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
               {categoryMaterials.map((item) => {
@@ -1006,6 +1164,29 @@ export const DesignSidebar: React.FC = () => {
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                           {item.description || `${item.pattern || 'solid'} finish`}
                         </p>
+                        {item.category === 'flooring' && (item.thicknessMm || item.dimensionsLabel || item.waterproof) && (
+                          <div className="flex items-center flex-wrap gap-1 mt-1">
+                            {item.thicknessMm && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
+                                {item.thicknessMm}mm{item.wearClass ? ` · ${item.wearClass}` : ''}
+                              </span>
+                            )}
+                            {item.dimensionsLabel && (
+                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                                {item.dimensionsLabel}
+                              </span>
+                            )}
+                            {item.waterproof && (
+                              <span
+                                className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30"
+                                title={getTranslation(language, 'waterproofBadge')}
+                              >
+                                <Droplets className="w-2.5 h-2.5" />
+                                {getTranslation(language, 'waterproofShort')}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <div className="flex items-center gap-1.5 mt-1">
                           <span className="text-xs font-mono text-amber-600 dark:text-amber-400 font-bold">
                             {formatPrice(item.pricePerUnit, currency, language, usdToUzsRate)}

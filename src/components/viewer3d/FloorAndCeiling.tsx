@@ -1,15 +1,20 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import * as THREE from 'three';
-import { Wall, Room } from '@/types/floorplan';
+import { Wall, Room, Opening, Point2D } from '@/types/floorplan';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
-import { getMaterialById } from '@/data/materials';
+import { getMaterialById, MaterialItem } from '@/data/materials';
 import { usePbrMaterialMaps } from '@/lib/textures';
+import {
+  hydrateRoomsFloorTopology,
+  findDoorThresholdTransitions,
+} from '@/lib/roomTopology';
 import { RoomLabelSprite } from './RoomLabelSprite';
 
 interface FloorAndCeilingProps {
   walls: Wall[];
+  openings?: Opening[];
   rooms: Room[];
   ceilingHeight: number;
   showCeiling: boolean;
@@ -18,8 +23,130 @@ interface FloorAndCeilingProps {
   onFloorTeleport?: (worldX: number, worldZ: number) => void;
 }
 
+/**
+ * Independent 3D Floor Polygon Mesh for a single room with exact world-scale planar UVs.
+ * Mapping: 2D (x, y) meters -> Shape(x, -y), rotated -PI/2 around X -> World (x, 0.001, y).
+ */
+interface RoomFloorMesh3DProps {
+  room: Room;
+  polygon: Point2D[];
+  material: MaterialItem;
+  isSelected: boolean;
+  isWalkthrough: boolean;
+  onSelectRoomFloor: (roomId: string) => void;
+  onFloorTeleport?: (worldX: number, worldZ: number) => void;
+}
+
+const RoomFloorMesh3D: React.FC<RoomFloorMesh3DProps> = React.memo(
+  ({
+    room,
+    polygon,
+    material,
+    isSelected,
+    isWalkthrough,
+    onSelectRoomFloor,
+    onFloorTeleport,
+  }) => {
+    const tileW = Math.max(0.2, material.tileSizeMeters || 1.0);
+    const tileH = Math.max(0.2, material.tileHeightMeters || tileW);
+
+    // Request 1x1 repeat on the texture itself; exact world-scale tiling is baked into geometry UVs
+    const pbr = usePbrMaterialMaps(material, tileW, tileH);
+
+    // Build ShapeGeometry with exact real-world meter planar UVs (zero distortion on concave/L/C rooms)
+    const { geometry, outlineGeometry } = useMemo(() => {
+      const shape = new THREE.Shape();
+      polygon.forEach((pt, idx) => {
+        if (idx === 0) {
+          shape.moveTo(pt.x, -pt.y);
+        } else {
+          shape.lineTo(pt.x, -pt.y);
+        }
+      });
+      shape.closePath();
+
+      const geom = new THREE.ShapeGeometry(shape);
+      const posAttr = geom.attributes.position;
+      const uvs = new Float32Array(posAttr.count * 2);
+
+      for (let i = 0; i < posAttr.count; i++) {
+        const lx = posAttr.getX(i); // world X
+        const ly = posAttr.getY(i); // -world Z
+        const worldZ = -ly;
+        uvs[i * 2] = lx / tileW;
+        uvs[i * 2 + 1] = worldZ / tileH;
+      }
+      geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      geom.computeVertexNormals();
+
+      // Outline geometry in world XZ for selected room floor highlight
+      const pts3 = polygon.map((p) => new THREE.Vector3(p.x, 0.008, p.y));
+      if (pts3.length > 0) pts3.push(pts3[0].clone());
+      const lineGeom = new THREE.BufferGeometry().setFromPoints(pts3);
+
+      return { geometry: geom, outlineGeometry: lineGeom };
+    }, [polygon, tileW, tileH]);
+
+    const outlineObject = useMemo(() => {
+      const lineMat = new THREE.LineBasicMaterial({ color: '#06b6d4' });
+      return new THREE.Line(outlineGeometry, lineMat);
+    }, [outlineGeometry]);
+
+    useEffect(() => {
+      return () => {
+        geometry.dispose();
+        outlineGeometry.dispose();
+        (outlineObject.material as THREE.Material).dispose();
+      };
+    }, [geometry, outlineGeometry, outlineObject]);
+
+    return (
+      <group>
+        <mesh
+          geometry={geometry}
+          rotation={[-Math.PI / 2, 0, 0]}
+          position={[0, 0.0015, 0]}
+          receiveShadow
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isWalkthrough && e.shiftKey && onFloorTeleport) {
+              onFloorTeleport(e.point.x, e.point.z);
+              return;
+            }
+            onSelectRoomFloor(room.id);
+          }}
+          onDoubleClick={(e) => {
+            if (isWalkthrough && onFloorTeleport) {
+              e.stopPropagation();
+              onFloorTeleport(e.point.x, e.point.z);
+            }
+          }}
+        >
+          <meshStandardMaterial
+            map={pbr.map}
+            normalMap={pbr.normalMap}
+            bumpMap={pbr.bumpMap}
+            bumpScale={pbr.bumpScale}
+            roughnessMap={pbr.roughnessMap}
+            color={pbr.isRealPbr ? '#ffffff' : material.color}
+            roughness={pbr.roughnessMap ? 1.0 : material.roughness}
+            metalness={material.metalness}
+            emissive={isSelected ? new THREE.Color('#0284c7') : new THREE.Color(0)}
+            emissiveIntensity={isSelected ? 0.16 : 0}
+          />
+        </mesh>
+
+        {/* Crisp cyan perimeter outline when this specific room's floor is selected */}
+        {isSelected && <primitive object={outlineObject} />}
+      </group>
+    );
+  }
+);
+RoomFloorMesh3D.displayName = 'RoomFloorMesh3D';
+
 export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
   walls,
+  openings = [],
   rooms,
   ceilingHeight,
   showCeiling,
@@ -36,13 +163,24 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
     customMaterials,
   } = useFloorplanStore();
 
-  const isFloorSelected = selected3DTarget?.type === 'floor';
+  const isGlobalFloorSelected =
+    selected3DTarget?.type === 'floor' && !selected3DTarget.roomId;
   const isCeilingSelected = selected3DTarget?.type === 'ceiling';
+  const isWalkthrough = view3dSettings.cameraMode === 'walkthrough';
 
   // Compute bounding footprint of all walls
   const bounds = useMemo(() => {
     if (walls.length === 0) {
-      return { minX: -5, maxX: 5, minZ: -5, maxZ: 5, centerX: 0, centerZ: 0, width: 10, depth: 10 };
+      return {
+        minX: -5,
+        maxX: 5,
+        minZ: -5,
+        maxZ: 5,
+        centerX: 0,
+        centerZ: 0,
+        width: 10,
+        depth: 10,
+      };
     }
 
     let minX = Infinity;
@@ -71,7 +209,24 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
     return { minX, maxX, minZ, maxZ, centerX, centerZ, width, depth };
   }, [walls]);
 
-  // Floor Material with real PBR / procedural world-space tiling
+  // Hydrate live room polygons + per-room floor material IDs
+  const hydratedRooms = useMemo(
+    () => hydrateRoomsFloorTopology(walls, rooms, floorMaterialId),
+    [walls, rooms, floorMaterialId]
+  );
+
+  const renderableRoomFloors = useMemo(
+    () => hydratedRooms.filter((r) => r.polygon && r.polygon.length >= 3),
+    [hydratedRooms]
+  );
+
+  // Automatic door threshold transition strips (Porojek) between differing room floors
+  const doorThresholds = useMemo(
+    () => findDoorThresholdTransitions(walls, openings, hydratedRooms, floorMaterialId),
+    [walls, openings, hydratedRooms, floorMaterialId]
+  );
+
+  // Fallback global floor material (used if user has open walls with zero closed room polygons yet)
   const floorMat = useMemo(
     () => getMaterialById(floorMaterialId),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -87,43 +242,94 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
   );
   const ceilPbr = usePbrMaterialMaps(ceilMat, bounds.width, bounds.depth);
 
+  const hasPerRoomFloors = renderableRoomFloors.length > 0;
+
   return (
     <group>
-      {/* 1. Floor Slab (Double-click or Shift+Click in Walkthrough glides to that exact spot) */}
+      {/* 1. Structural Base Concrete Sub-Slab (Top at y=-0.004m when per-room floors exist, else fallback full floor) */}
       <mesh
-        position={[bounds.centerX, -0.075, bounds.centerZ]}
+        position={[bounds.centerX, hasPerRoomFloors ? -0.079 : -0.075, bounds.centerZ]}
         receiveShadow
         onClick={(e) => {
           e.stopPropagation();
-          if (
-            view3dSettings.cameraMode === 'walkthrough' &&
-            e.shiftKey &&
-            onFloorTeleport
-          ) {
+          if (isWalkthrough && e.shiftKey && onFloorTeleport) {
             onFloorTeleport(e.point.x, e.point.z);
             return;
           }
           setSelected3DTarget({ type: 'floor' });
         }}
         onDoubleClick={(e) => {
-          if (view3dSettings.cameraMode === 'walkthrough' && onFloorTeleport) {
+          if (isWalkthrough && onFloorTeleport) {
             e.stopPropagation();
             onFloorTeleport(e.point.x, e.point.z);
           }
         }}
       >
         <boxGeometry args={[bounds.width, 0.15, bounds.depth]} />
-        <meshStandardMaterial
-          map={floorPbr.map}
-          normalMap={floorPbr.normalMap}
-          roughnessMap={floorPbr.roughnessMap}
-          color={floorPbr.isRealPbr ? '#ffffff' : floorMat.color}
-          roughness={floorPbr.roughnessMap ? 1.0 : floorMat.roughness}
-          metalness={floorMat.metalness}
-          emissive={isFloorSelected ? new THREE.Color('#0284c7') : new THREE.Color(0)}
-          emissiveIntensity={isFloorSelected ? 0.3 : 0}
-        />
+        {hasPerRoomFloors ? (
+          <meshStandardMaterial
+            color={isNight ? '#334155' : '#d6d3cd'}
+            roughness={0.88}
+            metalness={0.02}
+            emissive={isGlobalFloorSelected ? new THREE.Color('#0284c7') : new THREE.Color(0)}
+            emissiveIntensity={isGlobalFloorSelected ? 0.2 : 0}
+          />
+        ) : (
+          <meshStandardMaterial
+            map={floorPbr.map}
+            normalMap={floorPbr.normalMap}
+            bumpMap={floorPbr.bumpMap}
+            bumpScale={pbrFallbackBump(floorPbr.bumpScale)}
+            roughnessMap={floorPbr.roughnessMap}
+            color={floorPbr.isRealPbr ? '#ffffff' : floorMat.color}
+            roughness={floorPbr.roughnessMap ? 1.0 : floorMat.roughness}
+            metalness={floorMat.metalness}
+            emissive={isGlobalFloorSelected ? new THREE.Color('#0284c7') : new THREE.Color(0)}
+            emissiveIntensity={isGlobalFloorSelected ? 0.3 : 0}
+          />
+        )}
       </mesh>
+
+      {/* 1.5 Independent Per-Room 3D Floor Polygons */}
+      {renderableRoomFloors.map((room) => {
+        const roomMatId = room.floorMaterialId || floorMaterialId;
+        const roomMat = getMaterialById(roomMatId);
+        const isRoomFloorSelected =
+          selected3DTarget?.type === 'floor' && selected3DTarget.roomId === room.id;
+
+        return (
+          <RoomFloorMesh3D
+            key={`${room.id}_${roomMatId}`}
+            room={room}
+            polygon={room.polygon!}
+            material={roomMat}
+            isSelected={isRoomFloorSelected}
+            isWalkthrough={isWalkthrough}
+            onSelectRoomFloor={(rid) =>
+              setSelected3DTarget({ type: 'floor', roomId: rid })
+            }
+            onFloorTeleport={onFloorTeleport}
+          />
+        );
+      })}
+
+      {/* 1.6 Automatic Door Threshold Transition Strips (Porojek) between differing room floors */}
+      {doorThresholds.map((tr) => (
+        <mesh
+          key={`threshold_${tr.openingId}`}
+          position={[tr.centerX, 0.0045, tr.centerZ]}
+          rotation={[0, -tr.angleRad, 0]}
+          receiveShadow
+          castShadow
+        >
+          <boxGeometry args={[Math.max(0.55, tr.width - 0.04), 0.006, 0.042]} />
+          <meshStandardMaterial
+            color="#c7b299"
+            roughness={0.32}
+            metalness={0.72}
+          />
+        </mesh>
+      ))}
 
       {/* 2. Toggleable Ceiling Slab */}
       {showCeiling && !view3dSettings.cutawayMode && (
@@ -253,3 +459,7 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
     </group>
   );
 };
+
+function pbrFallbackBump(scale?: number): number {
+  return typeof scale === 'number' ? scale : 0.01;
+}

@@ -1,6 +1,7 @@
 import { Wall, Opening, PlacedFurniture, Room, MarketPresetType } from '@/types/floorplan';
 import { getMaterialById, DEFAULT_WALL_MATERIAL_ID } from '@/data/materials';
 import { getFurnitureCatalogItem } from '@/data/furniture';
+import { hydrateRoomsFloorTopology } from '@/lib/roomTopology';
 import { distance } from './geometry';
 
 export interface WallFinishLineItem {
@@ -300,35 +301,49 @@ export function computeFloorplanEstimate(options: EstimateOptions): EstimateSumm
     floorArea = Math.max(0, (maxX - minX) * (maxZ - minZ) * 0.75);
   }
 
-  // Surface Finishes (Flooring & Ceiling)
-  const floorMat = getMaterialById(floorMaterialId);
+  // Surface Finishes (Per-Room Flooring + Ceiling)
+  const hydratedFloorRooms = hydrateRoomsFloorTopology(walls, rooms || [], floorMaterialId);
   const ceilMat = getMaterialById(ceilingMaterialId);
-
-  const floorReserveArea = Math.ceil(floorArea * (1 + wasteFactor));
   const ceilReserveArea = Math.ceil(floorArea * (1 + wasteFactor));
-
-  const floorUnitPrice =
-    customMaterialPrices[floorMaterialId] !== undefined
-      ? customMaterialPrices[floorMaterialId]
-      : floorMat.pricePerUnit;
-
   const ceilUnitPrice =
     customMaterialPrices[ceilingMaterialId] !== undefined
       ? customMaterialPrices[ceilingMaterialId]
       : ceilMat.pricePerUnit;
 
+  const perRoomFloorMap = new Map<string, number>();
+  const roomsWithPolyArea = hydratedFloorRooms.filter((r) => (r.areaSqm || 0) > 0.2);
+  const sumPolyArea = roomsWithPolyArea.reduce((s, r) => s + (r.areaSqm || 0), 0);
+
+  if (roomsWithPolyArea.length > 0 && sumPolyArea > 0.5 && floorArea > 0) {
+    const scale = floorArea / sumPolyArea;
+    for (const r of roomsWithPolyArea) {
+      const mId = r.floorMaterialId || floorMaterialId;
+      perRoomFloorMap.set(mId, (perRoomFloorMap.get(mId) || 0) + (r.areaSqm || 0) * scale);
+    }
+  } else {
+    perRoomFloorMap.set(floorMaterialId, floorArea);
+  }
+
   const surfaceFinishItems: SurfaceFinishLineItem[] = [
-    {
-      type: 'flooring',
-      materialId: floorMaterialId,
-      materialName: floorMat.name,
-      unit: 'sqm',
-      netArea: floorArea,
-      reserveArea: floorReserveArea,
-      unitPrice: floorUnitPrice,
-      totalPrice: floorReserveArea * floorUnitPrice,
-      swatchColor: floorMat.color,
-    },
+    ...Array.from(perRoomFloorMap.entries()).map(([mId, netA]) => {
+      const fMat = getMaterialById(mId);
+      const isArcha = fMat.flooringCategory === 'archa' || fMat.layoutPattern === 'herringbone';
+      const effWaste = isArcha ? Math.max(0.15, wasteFactor) : wasteFactor;
+      const reserveA = Math.ceil(netA * (1 + effWaste));
+      const unitP =
+        customMaterialPrices[mId] !== undefined ? customMaterialPrices[mId] : fMat.pricePerUnit;
+      return {
+        type: 'flooring' as const,
+        materialId: mId,
+        materialName: fMat.name,
+        unit: 'sqm' as const,
+        netArea: Number(netA.toFixed(1)),
+        reserveArea: reserveA,
+        unitPrice: unitP,
+        totalPrice: reserveA * unitP,
+        swatchColor: fMat.color,
+      };
+    }),
     {
       type: 'ceiling',
       materialId: ceilingMaterialId,
@@ -544,20 +559,31 @@ export function computeFloorplanEstimate(options: EstimateOptions): EstimateSumm
       }
     );
 
-    // Room surfaces (floor & ceiling)
-    const roomFloorReserve = Math.ceil(normalizedArea * (1 + wasteFactor));
+    // Room surfaces (per-room floor & ceiling)
+    const roomObj = hydratedFloorRooms.find((r) => r.id === re.roomId);
+    const roomFloorMatId = roomObj?.floorMaterialId || floorMaterialId;
+    const roomFloorMat = getMaterialById(roomFloorMatId);
+    const roomFloorWaste =
+      roomFloorMat.flooringCategory === 'archa' || roomFloorMat.layoutPattern === 'herringbone'
+        ? Math.max(0.15, wasteFactor)
+        : wasteFactor;
+    const roomFloorReserve = Math.ceil(normalizedArea * (1 + roomFloorWaste));
+    const roomFloorUnitPrice =
+      customMaterialPrices[roomFloorMatId] !== undefined
+        ? customMaterialPrices[roomFloorMatId]
+        : roomFloorMat.pricePerUnit;
     const roomCeilReserve = Math.ceil(normalizedArea * (1 + wasteFactor));
     const roomSurfaceItems: SurfaceFinishLineItem[] = [
       {
         type: 'flooring',
-        materialId: floorMaterialId,
-        materialName: floorMat.name,
+        materialId: roomFloorMatId,
+        materialName: roomFloorMat.name,
         unit: 'sqm',
         netArea: normalizedArea,
         reserveArea: roomFloorReserve,
-        unitPrice: floorUnitPrice,
-        totalPrice: roomFloorReserve * floorUnitPrice,
-        swatchColor: floorMat.color,
+        unitPrice: roomFloorUnitPrice,
+        totalPrice: roomFloorReserve * roomFloorUnitPrice,
+        swatchColor: roomFloorMat.color,
       },
       {
         type: 'ceiling',

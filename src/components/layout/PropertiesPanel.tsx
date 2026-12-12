@@ -30,7 +30,7 @@ export const PropertiesPanel: React.FC = () => {
     pixelsPerMeter,
     setPixelsPerMeter,
     floorMaterialId,
-    setFloorMaterial,
+    setRoomFloorMaterial,
     ceilingMaterialId,
     setCurrentMode,
     setSelected3DTarget,
@@ -425,13 +425,13 @@ export const PropertiesPanel: React.FC = () => {
                       accent: '#a89a8a',
                     },
                   ].map((sw) => {
-                    const isActive = floorMaterialId === sw.id;
+                    const isActive = (selectedRoom.floorMaterialId || floorMaterialId) === sw.id;
                     return (
                       <button
                         key={sw.id}
                         type="button"
                         onClick={() => {
-                          setFloorMaterial(sw.id);
+                          setRoomFloorMaterial(selectedRoom.id, sw.id);
                           updateRoom(selectedRoom.id, { color: sw.color });
                         }}
                         className={`flex items-center gap-2 p-1.5 rounded-lg border text-left transition cursor-pointer ${

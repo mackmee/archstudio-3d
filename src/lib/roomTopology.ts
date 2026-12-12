@@ -1,10 +1,78 @@
-import { Point2D, Room, Wall } from '@/types/floorplan';
+import { Opening, Point2D, Room, Wall } from '@/types/floorplan';
 import { distance, projectPointOntoSegment } from '@/lib/geometry';
 
 export interface DetectedRoomPolygon {
   polygon: Point2D[];
   areaSqm: number;
   centroid: Point2D;
+}
+
+/**
+ * Detects wet rooms (Bathroom / WC / Shower) where waterproof Kafel or SPC is recommended.
+ */
+export function isWetRoomName(name: string): boolean {
+  const n = (name || '').toLowerCase();
+  return (
+    n.includes('hammom') ||
+    n.includes('sanuzel') ||
+    n.includes('hojat') ||
+    n.includes('dush') ||
+    n.includes('bath') ||
+    n.includes('wc') ||
+    n.includes('toilet') ||
+    n.includes('ванн') ||
+    n.includes('сануз') ||
+    n.includes('туалет') ||
+    n.includes('душ')
+  );
+}
+
+/**
+ * Detects semi-wet / high-traffic zones (Kitchen / Hallway / Entry / Balcony).
+ */
+export function isSemiWetOrEntryRoomName(name: string): boolean {
+  const n = (name || '').toLowerCase();
+  return (
+    n.includes('oshxon') ||
+    n.includes('kitchen') ||
+    n.includes('кухн') ||
+    n.includes('dahliz') ||
+    n.includes('yo‘lak') ||
+    n.includes("yo'lak") ||
+    n.includes('koridor') ||
+    n.includes('hall') ||
+    n.includes('entry') ||
+    n.includes('коридор') ||
+    n.includes('прихож') ||
+    n.includes('balkon') ||
+    n.includes('terassa') ||
+    n.includes('veranda') ||
+    n.includes('ayvon') ||
+    n.includes('балкон') ||
+    n.includes('террас') ||
+    n.includes('qozonxon') ||
+    n.includes('kateln') ||
+    n.includes('котельн')
+  );
+}
+
+/**
+ * Smart per-room default floor material based on room function:
+ * - Bathroom / Sanuzel / WC -> Waterproof Matte Travertine Kafel (60x60)
+ * - Kitchen / Hallway / Balcony -> Waterproof Carrara Marble Kafel (60x120)
+ * - Living / Bedroom / Kids / Office -> Warm Oak Laminate / Parket
+ */
+export function getDefaultFloorMaterialForRoom(
+  roomName: string,
+  dryFallbackId = 'floor_natural_oak'
+): string {
+  if (isWetRoomName(roomName)) {
+    return 'tile_travertine_matte_60x60';
+  }
+  if (isSemiWetOrEntryRoomName(roomName)) {
+    return 'tile_carrara_gloss_60x120';
+  }
+  return dryFallbackId || 'floor_natural_oak';
 }
 
 const ROOM_COLOR_PALETTE = [
@@ -480,6 +548,7 @@ export function recomputeRoomsFromWalls(
       y: det.centroid.y,
       polygon: det.polygon,
       areaSqm: det.areaSqm,
+      floorMaterialId: prev.floorMaterialId || getDefaultFloorMaterialForRoom(prev.name),
     });
   }
 
@@ -503,6 +572,7 @@ export function recomputeRoomsFromWalls(
       color: ROOM_COLOR_PALETTE[(detIdx + previousRooms.length) % ROOM_COLOR_PALETTE.length],
       polygon: det.polygon,
       areaSqm: det.areaSqm,
+      floorMaterialId: getDefaultFloorMaterialForRoom(autoName),
     };
   });
 
@@ -564,4 +634,141 @@ export function getRoomInteriorWallFaces(
   }
 
   return results;
+}
+
+/**
+ * Ensures every room has its closed polygon, areaSqm, and a smart default floorMaterialId
+ * without ever overwriting existing user-chosen room floors.
+ */
+export function hydrateRoomsFloorTopology(
+  walls: Wall[],
+  rooms: Room[],
+  dryFallbackId = 'floor_natural_oak'
+): Room[] {
+  if (!walls || walls.length < 3) {
+    return rooms.map((r) => ({
+      ...r,
+      floorMaterialId: r.floorMaterialId || getDefaultFloorMaterialForRoom(r.name, dryFallbackId),
+    }));
+  }
+
+  const detected = extractClosedRoomPolygons(walls);
+  if (detected.length === 0) {
+    return rooms.map((r) => ({
+      ...r,
+      floorMaterialId: r.floorMaterialId || getDefaultFloorMaterialForRoom(r.name, dryFallbackId),
+    }));
+  }
+
+  if (rooms.length === 0) {
+    return recomputeRoomsFromWalls(walls, []);
+  }
+
+  const usedDet = new Set<number>();
+  return rooms.map((r) => {
+    let poly = r.polygon && r.polygon.length >= 3 ? r.polygon : undefined;
+    let areaSqm = r.areaSqm;
+
+    if (!poly) {
+      let bestIdx = -1;
+      let bestScore = -Infinity;
+      detected.forEach((det, idx) => {
+        if (usedDet.has(idx)) return;
+        const inside = pointInPolygon({ x: r.x, y: r.y }, det.polygon);
+        const dist = Math.hypot(det.centroid.x - r.x, det.centroid.y - r.y);
+        const score = (inside ? 100 : 0) - dist * 5;
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = idx;
+        }
+      });
+      if (bestIdx >= 0 && bestScore > -15) {
+        usedDet.add(bestIdx);
+        poly = detected[bestIdx].polygon;
+        areaSqm = detected[bestIdx].areaSqm;
+      }
+    }
+
+    return {
+      ...r,
+      polygon: poly,
+      areaSqm: areaSqm ?? (poly ? Number(Math.abs(polygonSignedArea(poly)).toFixed(2)) : r.areaSqm),
+      floorMaterialId: r.floorMaterialId || getDefaultFloorMaterialForRoom(r.name, dryFallbackId),
+    };
+  });
+}
+
+export interface DoorThresholdTransition {
+  openingId: string;
+  centerX: number;
+  centerZ: number;
+  width: number;
+  angleRad: number;
+  roomAId: string;
+  roomBId: string;
+  materialAId: string;
+  materialBId: string;
+}
+
+/**
+ * Finds all interior doors separating two rooms with different floor materials
+ * so both 3D rendering and Smeta can place/count exact transition strips (Porojek).
+ */
+export function findDoorThresholdTransitions(
+  walls: Wall[],
+  openings: Opening[],
+  rooms: Room[],
+  fallbackFloorId = 'floor_natural_oak'
+): DoorThresholdTransition[] {
+  if (!walls.length || !openings.length || rooms.length < 2) return [];
+
+  const hydratedRooms = hydrateRoomsFloorTopology(walls, rooms, fallbackFloorId);
+  const roomsWithPoly = hydratedRooms.filter((r) => r.polygon && r.polygon.length >= 3);
+  if (roomsWithPoly.length < 2) return [];
+
+  const wallMap = new Map(walls.map((w) => [w.id, w]));
+  const transitions: DoorThresholdTransition[] = [];
+
+  for (const op of openings) {
+    if (op.type !== 'door') continue;
+    const wall = wallMap.get(op.wallId);
+    if (!wall) continue;
+
+    const dx = wall.end.x - wall.start.x;
+    const dy = wall.end.y - wall.start.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.2) continue;
+
+    const cx = wall.start.x + dx * op.positionRatio;
+    const cy = wall.start.y + dy * op.positionRatio;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const probeDist = Math.max(0.28, (wall.thickness || 0.15) * 0.5 + 0.22);
+
+    const ptA = { x: cx + nx * probeDist, y: cy + ny * probeDist };
+    const ptB = { x: cx - nx * probeDist, y: cy - ny * probeDist };
+
+    const roomA = roomsWithPoly.find((r) => pointInPolygon(ptA, r.polygon!));
+    const roomB = roomsWithPoly.find((r) => pointInPolygon(ptB, r.polygon!));
+
+    if (!roomA || !roomB || roomA.id === roomB.id) continue;
+
+    const matA = roomA.floorMaterialId || fallbackFloorId;
+    const matB = roomB.floorMaterialId || fallbackFloorId;
+    if (matA !== matB) {
+      transitions.push({
+        openingId: op.id,
+        centerX: cx,
+        centerZ: cy,
+        width: op.width,
+        angleRad: Math.atan2(dy, dx),
+        roomAId: roomA.id,
+        roomBId: roomB.id,
+        materialAId: matA,
+        materialBId: matB,
+      });
+    }
+  }
+
+  return transitions;
 }

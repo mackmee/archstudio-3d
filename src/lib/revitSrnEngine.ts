@@ -7,9 +7,13 @@ import {
   BimRoofType,
   BimConstructionScope,
 } from '@/types/floorplan';
-import { getMaterialById, DEFAULT_WALL_MATERIAL_ID } from '@/data/materials';
+import { getMaterialById, DEFAULT_WALL_MATERIAL_ID, FlooringCategory } from '@/data/materials';
 import { getFurnitureCatalogItem } from '@/data/furniture';
 import { distance } from '@/lib/geometry';
+import {
+  hydrateRoomsFloorTopology,
+  findDoorThresholdTransitions,
+} from '@/lib/roomTopology';
 
 export type BimAssemblyGroupId =
   | 'foundation'
@@ -637,54 +641,159 @@ export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeof
       });
     }
 
-    const floorMat = getMaterialById(floorMaterialId);
-    const floorUnitPrice = resolvePrice(floorMaterialId, floorMat.pricePerUnit);
+    // Stage 17: Per-Room Metadata-Driven Flooring Takeoff (SRN 4.02.11)
+    const hydratedRooms = hydrateRoomsFloorTopology(walls, rooms, floorMaterialId);
+    const roomsWithArea = hydratedRooms.filter((r) => (r.areaSqm || 0) > 0.2);
+    const rawRoomsTotalSqm = roomsWithArea.reduce((s, r) => s + (r.areaSqm || 0), 0);
 
-    const isTileType =
-      floorMaterialId.includes('marble') ||
-      floorMaterialId.includes('travertine') ||
-      floorMaterialId.includes('tile') ||
-      floorMaterialId.includes('concrete');
+    // Group net floor area by each room's chosen floorMaterialId
+    const floorMatGroups = new Map<string, { areaSqm: number; roomNames: string[] }>();
+    if (roomsWithArea.length > 0 && rawRoomsTotalSqm > 0.5) {
+      const areaScale = netFloorAreaSqm / rawRoomsTotalSqm;
+      for (const r of roomsWithArea) {
+        const mId = r.floorMaterialId || floorMaterialId;
+        const scaledArea = (r.areaSqm || 0) * areaScale;
+        const entry = floorMatGroups.get(mId) || { areaSqm: 0, roomNames: [] };
+        entry.areaSqm += scaledArea;
+        if (r.name && !entry.roomNames.includes(r.name)) {
+          entry.roomNames.push(r.name);
+        }
+        floorMatGroups.set(mId, entry);
+      }
+    } else {
+      floorMatGroups.set(floorMaterialId, { areaSqm: netFloorAreaSqm, roomNames: [] });
+    }
 
-    if (isTileType) {
-      const tileGross = roundQty(netFloorAreaSqm * 1.07, 1);
+    const resolveFloorCategory = (matId: string): FlooringCategory => {
+      const mat = getMaterialById(matId);
+      if (mat.flooringCategory) return mat.flooringCategory;
+      if (
+        matId.includes('marble') ||
+        matId.includes('travertine') ||
+        matId.includes('tile') ||
+        matId.includes('concrete') ||
+        matId.includes('terrazzo') ||
+        matId.includes('mosaic')
+      ) {
+        return 'kafel';
+      }
+      if (matId.includes('herringbone') || matId.includes('chevron') || matId.includes('archa')) {
+        return 'archa';
+      }
+      if (matId.includes('carpet') || matId.includes('carp_')) return 'kovrolin';
+      if (matId.includes('spc_')) return 'spc';
+      if (matId.includes('parket_')) return 'parket';
+      if (matId.includes('lino_')) return 'linoleum';
+      return 'laminat';
+    };
+
+    let kafelAreaSqm = 0;
+    let laminatAreaSqm = 0;
+    let spcAreaSqm = 0;
+    let parketAreaSqm = 0;
+    let linoleumAreaSqm = 0;
+    let kovrolinAreaSqm = 0;
+    let nonTileAreaSqm = 0;
+
+    let matIdx = 0;
+    for (const [mId, group] of floorMatGroups.entries()) {
+      const areaNet = roundQty(group.areaSqm, 1);
+      if (areaNet <= 0) continue;
+      matIdx++;
+
+      const mat = getMaterialById(mId);
+      const cat = resolveFloorCategory(mId);
+      const isArcha = cat === 'archa' || mat.layoutPattern === 'herringbone';
+      const wastePct =
+        isArcha ? 15 : cat === 'linoleum' || cat === 'kovrolin' ? 5 : 7;
+      const areaGross = roundQty(areaNet * (1 + wastePct / 100), 1);
+      const unitPrice = resolvePrice(mId, mat.pricePerUnit);
+      const roomLabel = group.roomNames.length > 0 ? group.roomNames.join(', ') : '';
+      const specMeta = [
+        mat.thicknessMm ? `${mat.thicknessMm}mm` : '',
+        mat.wearClass || '',
+        mat.dimensionsLabel || '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      if (cat === 'kafel') kafelAreaSqm += areaNet;
+      else if (cat === 'spc') {
+        spcAreaSqm += areaNet;
+        nonTileAreaSqm += areaNet;
+      } else if (cat === 'parket') {
+        parketAreaSqm += areaNet;
+        nonTileAreaSqm += areaNet;
+      } else if (cat === 'linoleum') {
+        linoleumAreaSqm += areaNet;
+        nonTileAreaSqm += areaNet;
+      } else if (cat === 'kovrolin') {
+        kovrolinAreaSqm += areaNet;
+        nonTileAreaSqm += areaNet;
+      } else {
+        laminatAreaSqm += areaNet;
+        nonTileAreaSqm += areaNet;
+      }
+
+      const catLabelUz: Record<FlooringCategory, string> = {
+        kafel: 'Kafel / Keramogranit',
+        laminat: 'Laminat',
+        archa: 'Archa Laminat (Herringbone)',
+        spc: 'SPC Kvars-vinil',
+        parket: 'Tabiiy Parket',
+        linoleum: 'Linoleum / Vinil',
+        kovrolin: 'Kovrolin',
+      };
+      const catLabelRu: Record<FlooringCategory, string> = {
+        kafel: 'Плитка / Керамогранит',
+        laminat: 'Ламинат',
+        archa: 'Ламинат Ёлочка',
+        spc: 'SPC Кварц-винил',
+        parket: 'Паркетная доска',
+        linoleum: 'Линолеум / Винил',
+        kovrolin: 'Ковролин',
+      };
+
       flooringItems.push({
-        id: `srn_floor_${floorMaterialId}`,
-        priceKey: floorMaterialId,
-        srnCode: 'SRN 4.02.11-05',
+        id: `srn_floor_${mId}_${matIdx}`,
+        priceKey: mId,
+        srnCode: `SRN 4.02.11-${String(4 + matIdx).padStart(2, '0')}`,
         assemblyGroup: 'flooring',
-        nameUz: `Pol qoplamasi: ${floorMat.name}`,
-        nameRu: `Напольное покрытие: ${floorMat.name}`,
-        layerDetailUz: 'Keramogranit / kafel · 3D tanlov asosida',
-        layerDetailRu: 'Керамогранит / плитка · по 3D выбору',
-        homeownerNameUz: `Kafel / Keramogranit (${floorMat.name})`,
-        homeownerNameRu: `Плитка / Керамогранит (${floorMat.name})`,
-        homeownerNoteUz: '3D dizaynda tanlangan pol qoplamasi, 7% kesish zaxirasi bilan',
-        homeownerNoteRu: 'Выбранное вами покрытие в 3D, с запасом 7% на подрезку',
-        netQty: netFloorAreaSqm,
-        wastePct: 7,
-        grossQty: tileGross,
+        nameUz: `${catLabelUz[cat]}: ${mat.name}`,
+        nameRu: `${catLabelRu[cat]}: ${mat.name}`,
+        layerDetailUz: [roomLabel, specMeta].filter(Boolean).join(' · ') || '3D xona tanlovi',
+        layerDetailRu: [roomLabel, specMeta].filter(Boolean).join(' · ') || 'Выбор комнаты 3D',
+        homeownerNameUz: `${mat.name}${roomLabel ? ` (${roomLabel})` : ''}`,
+        homeownerNameRu: `${mat.name}${roomLabel ? ` (${roomLabel})` : ''}`,
+        homeownerNoteUz: `${catLabelUz[cat]}${specMeta ? ` (${specMeta})` : ''}, ${wastePct}% kesish zaxirasi bilan`,
+        homeownerNoteRu: `${catLabelRu[cat]}${specMeta ? ` (${specMeta})` : ''}, запас ${wastePct}% на подрезку`,
+        netQty: areaNet,
+        wastePct,
+        grossQty: areaGross,
         unitUz: 'm²',
         unitRu: 'м²',
-        unitPriceUsd: floorUnitPrice,
-        totalCostUsd: roundQty(tileGross * floorUnitPrice, 2),
+        unitPriceUsd: unitPrice,
+        totalCostUsd: roundQty(areaGross * unitPrice, 2),
       });
+    }
 
-      const adhesiveKgNet = netFloorAreaSqm * 4.5;
+    // Companion Materials for Kafel / Keramogranit zones
+    if (kafelAreaSqm > 0) {
+      const adhesiveKgNet = kafelAreaSqm * 4.5;
       const adhesiveBagsGross = Math.ceil((adhesiveKgNet * 1.05) / 25);
       const pTileGlue = resolvePrice('srn_floor_tile_adhesive', 5.5);
       flooringItems.push({
         id: 'srn_floor_tile_adhesive',
         priceKey: 'srn_floor_tile_adhesive',
-        srnCode: 'SRN 4.02.11-06',
+        srnCode: 'SRN 4.02.11-21',
         assemblyGroup: 'flooring',
         nameUz: 'Kafel / Keramogranit kleyi C2TE (25 kg)',
         nameRu: 'Плиточный клей C2TE (25 кг)',
-        layerDetailUz: `4.5 kg/m² · jami ${Math.round(adhesiveKgNet * 1.05)} kg`,
-        layerDetailRu: `4.5 кг/м² · всего ${Math.round(adhesiveKgNet * 1.05)} кг`,
+        layerDetailUz: `${roundQty(kafelAreaSqm, 1)} m² × 4.5 kg/m² · jami ${Math.round(adhesiveKgNet * 1.05)} kg`,
+        layerDetailRu: `${roundQty(kafelAreaSqm, 1)} м² × 4.5 кг/м² · всего ${Math.round(adhesiveKgNet * 1.05)} кг`,
         homeownerNameUz: 'Kafel kleyi (25 kg qop)',
         homeownerNameRu: 'Плиточный клей (мешок 25 кг)',
-        homeownerNoteUz: 'Kafelni mustahkam yopishtirish uchun, 5% zaxira bilan',
+        homeownerNoteUz: 'Kafel va keramogranit xonalar uchun, 5% zaxira bilan',
         homeownerNoteRu: 'Для укладки напольной плитки, запас 5%',
         netQty: roundQty(adhesiveKgNet / 25, 1),
         wastePct: 5,
@@ -695,19 +804,19 @@ export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeof
         totalCostUsd: roundQty(adhesiveBagsGross * pTileGlue, 2),
       });
 
-      const groutNet = netFloorAreaSqm * 0.4;
+      const groutNet = kafelAreaSqm * 0.4;
       const groutGross = Math.ceil(groutNet * 1.05);
       const pGrout = resolvePrice('srn_floor_grout', 2.8);
       flooringItems.push({
         id: 'srn_floor_grout',
         priceKey: 'srn_floor_grout',
-        srnCode: 'SRN 4.02.11-07',
+        srnCode: 'SRN 4.02.11-22',
         assemblyGroup: 'flooring',
         nameUz: 'Chok to‘ldirgich (Zatirka / Fuga)',
         nameRu: 'Затирка швов плитки (Фуга)',
-        layerDetailUz: '0.4 kg/m² suvga chidamli',
-        layerDetailRu: '0.4 кг/м² влагостойкая',
-        homeownerNameUz: 'Kafel choklari uchun zatirka',
+        layerDetailUz: `${roundQty(kafelAreaSqm, 1)} m² × 0.4 kg/m² suvga chidamli`,
+        layerDetailRu: `${roundQty(kafelAreaSqm, 1)} м² × 0.4 кг/м² влагостойкая`,
+        homeownerNameUz: 'Kafel choklari uchun zatirka (Fuga)',
         homeownerNameRu: 'Затирка для швов плитки',
         homeownerNoteUz: 'Kafel oralarini chiroyli yopish uchun suvga chidamli fuga',
         homeownerNoteRu: 'Влагостойкая затирка для аккуратных швов',
@@ -719,59 +828,156 @@ export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeof
         unitPriceUsd: pGrout,
         totalCostUsd: roundQty(groutGross * pGrout, 2),
       });
-    } else {
-      const lamGross = roundQty(netFloorAreaSqm * 1.05, 1);
-      flooringItems.push({
-        id: `srn_floor_${floorMaterialId}`,
-        priceKey: floorMaterialId,
-        srnCode: 'SRN 4.02.11-08',
-        assemblyGroup: 'flooring',
-        nameUz: `Pol qoplamasi: ${floorMat.name}`,
-        nameRu: `Напольное покрытие: ${floorMat.name}`,
-        layerDetailUz: 'Laminat / Parket · 3D tanlov asosida',
-        layerDetailRu: 'Ламинат / Паркет · по 3D выбору',
-        homeownerNameUz: `Laminat / Parket (${floorMat.name})`,
-        homeownerNameRu: `Ламинат / Паркет (${floorMat.name})`,
-        homeownerNoteUz: '3D dizaynda tanlangan pol qoplamasi, 5% kesish zaxirasi bilan',
-        homeownerNoteRu: 'Выбранное вами покрытие в 3D, с запасом 5% на подрезку',
-        netQty: netFloorAreaSqm,
-        wastePct: 5,
-        grossQty: lamGross,
-        unitUz: 'm²',
-        unitRu: 'м²',
-        unitPriceUsd: floorUnitPrice,
-        totalCostUsd: roundQty(lamGross * floorUnitPrice, 2),
-      });
+    }
 
+    // Companion Materials for Laminat & Archa zones (2–3mm Podlojka)
+    if (laminatAreaSqm > 0) {
+      const lamUnderlayGross = roundQty(laminatAreaSqm * 1.05, 1);
       const pUnderlay = resolvePrice('srn_floor_underlay', 1.6);
       flooringItems.push({
         id: 'srn_floor_underlay',
         priceKey: 'srn_floor_underlay',
-        srnCode: 'SRN 4.02.11-09',
+        srnCode: 'SRN 4.02.11-23',
         assemblyGroup: 'flooring',
-        nameUz: 'Shovqin yutuvchi taglik (Podlojka 3 mm)',
-        nameRu: 'Звукоизоляционная подложка (3 мм)',
-        layerDetailUz: 'Pol qoplamasi ostiga tekislovchi qatlam',
-        layerDetailRu: 'Выравнивающий слой под ламинат/паркет',
-        homeownerNameUz: 'Laminat tagligi (Podlojka)',
-        homeownerNameRu: 'Подложка под ламинат',
+        nameUz: 'Laminat tagligi (Podlojka 3 mm)',
+        nameRu: 'Звукоизоляционная подложка под ламинат (3 мм)',
+        layerDetailUz: `${roundQty(laminatAreaSqm, 1)} m² laminat / archa xonalari ostiga`,
+        layerDetailRu: `${roundQty(laminatAreaSqm, 1)} м² под ламинат и ёлочку`,
+        homeownerNameUz: 'Laminat tagligi (Podlojka 3 mm)',
+        homeownerNameRu: 'Подложка под ламинат (3 мм)',
         homeownerNoteUz: 'Pol issiq va shovqinsiz bo‘lishi uchun ostki qatlam',
         homeownerNoteRu: 'Для тепла и тишины при ходьбе по ламинату',
-        netQty: netFloorAreaSqm,
+        netQty: roundQty(laminatAreaSqm, 1),
         wastePct: 5,
-        grossQty: lamGross,
+        grossQty: lamUnderlayGross,
         unitUz: 'm²',
         unitRu: 'м²',
         unitPriceUsd: pUnderlay,
-        totalCostUsd: roundQty(lamGross * pUnderlay, 2),
+        totalCostUsd: roundQty(lamUnderlayGross * pUnderlay, 2),
       });
+    }
 
-      const skirtingGross = Math.ceil(netSkirtingLengthM * 1.07);
+    // Companion Materials for SPC zones (Dense 1.5mm SPC Underlay)
+    if (spcAreaSqm > 0) {
+      const spcUnderlayGross = roundQty(spcAreaSqm * 1.05, 1);
+      const pSpcUnderlay = resolvePrice('srn_floor_spc_underlay', 2.2);
+      flooringItems.push({
+        id: 'srn_floor_spc_underlay',
+        priceKey: 'srn_floor_spc_underlay',
+        srnCode: 'SRN 4.02.11-24',
+        assemblyGroup: 'flooring',
+        nameUz: 'SPC zich taglik (Podlojka 1.5 mm)',
+        nameRu: 'Плотная подложка под SPC (1.5 мм)',
+        layerDetailUz: `${roundQty(spcAreaSqm, 1)} m² qattiq SPC qulf himoyasi`,
+        layerDetailRu: `${roundQty(spcAreaSqm, 1)} м² защита замков SPC`,
+        homeownerNameUz: 'SPC tagligi (Zich podlojka 1.5 mm)',
+        homeownerNameRu: 'Подложка под SPC кварц-винил (1.5 мм)',
+        homeownerNoteUz: 'SPC qulflari sinmasligi uchun maxsus zich taglik',
+        homeownerNoteRu: 'Специальная плотная подложка для замков SPC',
+        netQty: roundQty(spcAreaSqm, 1),
+        wastePct: 5,
+        grossQty: spcUnderlayGross,
+        unitUz: 'm²',
+        unitRu: 'м²',
+        unitPriceUsd: pSpcUnderlay,
+        totalCostUsd: roundQty(spcUnderlayGross * pSpcUnderlay, 2),
+      });
+    }
+
+    // Companion Materials for Engineered Parquet (1.2 kg/m² Polyurethane Parquet Adhesive)
+    if (parketAreaSqm > 0) {
+      const pGlueNet = parketAreaSqm * 1.2;
+      const pGlueGross = Math.ceil(pGlueNet * 1.05);
+      const pParketGlue = resolvePrice('srn_floor_parket_glue', 6.5);
+      flooringItems.push({
+        id: 'srn_floor_parket_glue',
+        priceKey: 'srn_floor_parket_glue',
+        srnCode: 'SRN 4.02.11-25',
+        assemblyGroup: 'flooring',
+        nameUz: 'Parket yelimi (Poliuretan 1.2 kg/m²)',
+        nameRu: 'Паркетный клей (Полиуретан 1.2 кг/м²)',
+        layerDetailUz: `${roundQty(parketAreaSqm, 1)} m² tabiiy parket yopishtirish`,
+        layerDetailRu: `${roundQty(parketAreaSqm, 1)} м² укладка паркетной доски`,
+        homeownerNameUz: 'Parket yelimi (mustahkam yopishtirgich)',
+        homeownerNameRu: 'Клей для паркетной доски',
+        homeownerNoteUz: 'Tabiiy parket g‘ichirlamasligi uchun maxsus yelim',
+        homeownerNoteRu: 'Эластичный клей для надёжной укладки паркета',
+        netQty: roundQty(pGlueNet, 1),
+        wastePct: 5,
+        grossQty: pGlueGross,
+        unitUz: 'kg',
+        unitRu: 'кг',
+        unitPriceUsd: pParketGlue,
+        totalCostUsd: roundQty(pGlueGross * pParketGlue, 2),
+      });
+    }
+
+    // Companion Materials for Linoleum / Vinyl (0.35 kg/m² Acrylic Vinyl Adhesive)
+    if (linoleumAreaSqm > 0) {
+      const linoGlueNet = linoleumAreaSqm * 0.35;
+      const linoGlueGross = Math.ceil(linoGlueNet * 1.05);
+      const pLinoGlue = resolvePrice('srn_floor_lino_glue', 3.4);
+      flooringItems.push({
+        id: 'srn_floor_lino_glue',
+        priceKey: 'srn_floor_lino_glue',
+        srnCode: 'SRN 4.02.11-26',
+        assemblyGroup: 'flooring',
+        nameUz: 'Linoleum / Vinil yelimi (0.35 kg/m²)',
+        nameRu: 'Клей для линолеума / винила (0.35 кг/м²)',
+        layerDetailUz: `${roundQty(linoleumAreaSqm, 1)} m² tijorat linoleum qoplamasi`,
+        layerDetailRu: `${roundQty(linoleumAreaSqm, 1)} м² фиксация винила`,
+        homeownerNameUz: 'Linoleum yelimi',
+        homeownerNameRu: 'Клей для линолеума',
+        homeownerNoteUz: 'Linoleum tekis va to‘lqinsiz turishi uchun yelim',
+        homeownerNoteRu: 'Для ровной фиксации линолеума без волн',
+        netQty: roundQty(linoGlueNet, 1),
+        wastePct: 5,
+        grossQty: linoGlueGross,
+        unitUz: 'kg',
+        unitRu: 'кг',
+        unitPriceUsd: pLinoGlue,
+        totalCostUsd: roundQty(linoGlueGross * pLinoGlue, 2),
+      });
+    }
+
+    // Companion Materials for Carpet / Kovrolin (0.25 kg/m² Fixator Adhesive)
+    if (kovrolinAreaSqm > 0) {
+      const carpGlueNet = kovrolinAreaSqm * 0.25;
+      const carpGlueGross = Math.ceil(carpGlueNet * 1.05);
+      const pCarpGlue = resolvePrice('srn_floor_carpet_glue', 3.2);
+      flooringItems.push({
+        id: 'srn_floor_carpet_glue',
+        priceKey: 'srn_floor_carpet_glue',
+        srnCode: 'SRN 4.02.11-27',
+        assemblyGroup: 'flooring',
+        nameUz: 'Kovrolin fiksator yelimi (0.25 kg/m²)',
+        nameRu: 'Клей-фиксатор для ковролина (0.25 кг/м²)',
+        layerDetailUz: `${roundQty(kovrolinAreaSqm, 1)} m² kovrolin / modul plitka`,
+        layerDetailRu: `${roundQty(kovrolinAreaSqm, 1)} м² укладка ковролина`,
+        homeownerNameUz: 'Kovrolin fiksatori (sirpanmas yelim)',
+        homeownerNameRu: 'Фиксатор для ковролина',
+        homeownerNoteUz: 'Kovrolin siljib ketmasligi uchun maxsus fiksator',
+        homeownerNoteRu: 'Чтобы ковролин не скользил и лежал идеально ровно',
+        netQty: roundQty(carpGlueNet, 1),
+        wastePct: 5,
+        grossQty: carpGlueGross,
+        unitUz: 'kg',
+        unitRu: 'кг',
+        unitPriceUsd: pCarpGlue,
+        totalCostUsd: roundQty(carpGlueGross * pCarpGlue, 2),
+      });
+    }
+
+    // Skirting Board (Plintus) for non-tile rooms (or full house when mixed)
+    if (nonTileAreaSqm > 0 && netSkirtingLengthM > 0) {
+      const skirtingRatio = Math.min(1, nonTileAreaSqm / Math.max(1, netFloorAreaSqm));
+      const adjSkirtingNet = roundQty(netSkirtingLengthM * Math.max(0.35, skirtingRatio), 1);
+      const skirtingGross = Math.ceil(adjSkirtingNet * 1.07);
       const pSkirting = resolvePrice('srn_floor_skirting', 3.4);
       flooringItems.push({
         id: 'srn_floor_skirting',
         priceKey: 'srn_floor_skirting',
-        srnCode: 'SRN 4.02.11-10',
+        srnCode: 'SRN 4.02.11-28',
         assemblyGroup: 'flooring',
         nameUz: 'Pol plintusi (MDF / Dyuro-polimer)',
         nameRu: 'Напольный плинтус (МДФ / Дюрополимер)',
@@ -779,15 +985,42 @@ export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeof
         layerDetailRu: 'Периметр комнат за вычетом проёмов дверей',
         homeownerNameUz: 'Pol plintusi (devor cheti bezagi)',
         homeownerNameRu: 'Напольный плинтус',
-        homeownerNoteUz: 'Barcha xonalar cheti bo‘ylab, eshiklar chegirilgan, 7% zaxira bilan',
+        homeownerNoteUz: 'Xonalar cheti bo‘ylab, eshiklar chegirilgan, 7% zaxira bilan',
         homeownerNoteRu: 'По периметру комнат за вычетом дверей, запас 7%',
-        netQty: netSkirtingLengthM,
+        netQty: adjSkirtingNet,
         wastePct: 7,
         grossQty: skirtingGross,
         unitUz: 'metr',
         unitRu: 'м',
         unitPriceUsd: pSkirting,
         totalCostUsd: roundQty(skirtingGross * pSkirting, 2),
+      });
+    }
+
+    // Automatic Door Threshold Transition Strips (Porojek) between differing room floor materials
+    const transitions = findDoorThresholdTransitions(walls, openings, hydratedRooms, floorMaterialId);
+    if (transitions.length > 0) {
+      const pThreshold = resolvePrice('srn_floor_threshold', 4.8);
+      flooringItems.push({
+        id: 'srn_floor_threshold',
+        priceKey: 'srn_floor_threshold',
+        srnCode: 'SRN 4.02.11-29',
+        assemblyGroup: 'flooring',
+        nameUz: 'Eshik ostonasi o‘tish profili (Porojek)',
+        nameRu: 'Порожек стыковочный дверной (Алюминий)',
+        layerDetailUz: `${transitions.length} ta turli pol tutashgan eshik ostonasi`,
+        layerDetailRu: `${transitions.length} стыков разных покрытий в дверях`,
+        homeownerNameUz: 'Eshik ostonasi (Porojek)',
+        homeownerNameRu: 'Дверной порожек (стык покрытий)',
+        homeownerNoteUz: 'Har xil pol qoplamalari (masalan, Kafel va Laminat) tutashgan eshiklar uchun',
+        homeownerNoteRu: 'Для аккуратного стыка разных полов (например, плитка и ламинат)',
+        netQty: transitions.length,
+        wastePct: 0,
+        grossQty: transitions.length,
+        unitUz: 'dona',
+        unitRu: 'шт',
+        unitPriceUsd: pThreshold,
+        totalCostUsd: roundQty(transitions.length * pThreshold, 2),
       });
     }
   }

@@ -125,6 +125,7 @@ export interface Selected3DTarget {
   type: 'wall' | 'floor' | 'ceiling' | 'furniture';
   id?: string; // wallId or furnitureId
   side?: 'left' | 'right' | 'both';
+  roomId?: string; // Stage 17: selected room ID when clicking an independent 3D room floor
 }
 
 export interface ViewportTransform {

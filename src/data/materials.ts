@@ -1,6 +1,16 @@
 import { PINTEREST_WALLPAPERS } from './pinterestWallpapers';
+import { FLOORING_CATALOG } from './flooringCatalog';
 
 export type MaterialCategory = 'wallpaper' | 'paint' | 'flooring' | 'ceiling';
+
+export type FlooringCategory =
+  | 'kafel'
+  | 'laminat'
+  | 'archa'
+  | 'spc'
+  | 'parket'
+  | 'linoleum'
+  | 'kovrolin';
 
 export type WallpaperColorFamily =
   | 'white_silver'
@@ -56,6 +66,15 @@ export interface MaterialItem {
   previewUrl?: string;
   isCustom?: boolean;
   source?: 'builtin' | 'upload' | 'polyhaven' | 'ambientcg';
+  // Stage 17: Real Tashkent Flooring Catalog & Per-Room Metadata
+  flooringCategory?: FlooringCategory;
+  priceUzsPerSqm?: number;
+  thicknessMm?: number;
+  dimensionsLabel?: string;
+  wearClass?: string;
+  waterproof?: boolean;
+  layoutPattern?: 'straight' | 'herringbone' | 'tile' | 'roll';
+  brand?: string;
 }
 
 export const MATERIALS_CATALOG: MaterialItem[] = [
@@ -779,12 +798,23 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
   },
 
   // ==========================================
-  // FLOORINGS & BATHROOM TILES (11 Items)
+  // STAGE 17: REAL TASHKENT FLOORING CATALOG + 10 KAFEL VARIANTS (143 Items)
+  // ==========================================
+  ...FLOORING_CATALOG,
+
+  // ==========================================
+  // LEGACY PROCEDURAL FLOORINGS (Backward Compatibility)
   // ==========================================
   {
     id: 'floor_natural_oak',
     name: 'Natural Scandinavian Oak',
     category: 'flooring',
+    flooringCategory: 'laminat',
+    waterproof: false,
+    layoutPattern: 'straight',
+    thicknessMm: 10,
+    wearClass: 'AC5',
+    dimensionsLabel: '190×1380 mm',
     type: 'procedural',
     color: '#d4b996',
     secondaryColor: '#c2a177',
@@ -792,7 +822,8 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     roughness: 0.55,
     metalness: 0.05,
     tileSizeMeters: 1.2,
-    pricePerUnit: 38.0,
+    pricePerUnit: 12.5,
+    priceUzsPerSqm: 160000,
     unit: 'sqm',
     description: 'Engineered wide-plank oak with brushed satin sheen.',
   },
@@ -800,6 +831,12 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     id: 'floor_oak_chevron',
     name: 'Honey Oak Chevron Parquet',
     category: 'flooring',
+    flooringCategory: 'archa',
+    waterproof: false,
+    layoutPattern: 'herringbone',
+    thicknessMm: 12,
+    wearClass: 'AC5',
+    dimensionsLabel: '132×694 mm',
     type: 'procedural',
     color: '#c79f6e',
     secondaryColor: '#b08655',
@@ -807,7 +844,8 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     roughness: 0.48,
     metalness: 0.06,
     tileSizeMeters: 0.9,
-    pricePerUnit: 56.0,
+    pricePerUnit: 22.0,
+    priceUzsPerSqm: 281600,
     unit: 'sqm',
     description: 'Warm golden oak French chevron parquet with refined beveled joints.',
   },
@@ -815,6 +853,12 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     id: 'floor_walnut_herringbone',
     name: 'Smoked Walnut Herringbone',
     category: 'flooring',
+    flooringCategory: 'archa',
+    waterproof: false,
+    layoutPattern: 'herringbone',
+    thicknessMm: 12,
+    wearClass: 'AC5',
+    dimensionsLabel: '132×694 mm',
     type: 'procedural',
     color: '#5c4033',
     secondaryColor: '#4a3228',
@@ -822,7 +866,8 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     roughness: 0.5,
     metalness: 0.08,
     tileSizeMeters: 0.8,
-    pricePerUnit: 62.0,
+    pricePerUnit: 24.0,
+    priceUzsPerSqm: 307200,
     unit: 'sqm',
     description: 'Parisian herringbone parquet in rich smoked walnut.',
   },
@@ -830,6 +875,11 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     id: 'floor_carrara_marble',
     name: 'Carrara Polished Marble',
     category: 'flooring',
+    flooringCategory: 'kafel',
+    waterproof: true,
+    layoutPattern: 'tile',
+    thicknessMm: 10,
+    dimensionsLabel: '60×120 sm',
     type: 'procedural',
     color: '#f8fafc',
     secondaryColor: '#64748b',
@@ -837,7 +887,8 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     roughness: 0.15,
     metalness: 0.1,
     tileSizeMeters: 1.0,
-    pricePerUnit: 78.0,
+    pricePerUnit: 19.14,
+    priceUzsPerSqm: 245000,
     unit: 'sqm',
     description: 'Large-format Italian white marble with soft grey veining.',
   },
@@ -845,6 +896,11 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     id: 'floor_calacatta_gold',
     name: 'Calacatta Gold Porcelain',
     category: 'flooring',
+    flooringCategory: 'kafel',
+    waterproof: true,
+    layoutPattern: 'tile',
+    thicknessMm: 10,
+    dimensionsLabel: '60×120 sm',
     type: 'procedural',
     color: '#fbf9f5',
     secondaryColor: '#c8a253',
@@ -852,7 +908,8 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     roughness: 0.14,
     metalness: 0.12,
     tileSizeMeters: 1.2,
-    pricePerUnit: 86.0,
+    pricePerUnit: 23.05,
+    priceUzsPerSqm: 295000,
     unit: 'sqm',
     description: 'Bookmatched luxury white porcelain slab with warm gold & taupe veining.',
   },
@@ -860,6 +917,11 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     id: 'floor_warm_travertine',
     name: 'Honed Roman Travertine',
     category: 'flooring',
+    flooringCategory: 'kafel',
+    waterproof: true,
+    layoutPattern: 'tile',
+    thicknessMm: 9.5,
+    dimensionsLabel: '60×60 sm',
     type: 'procedural',
     color: '#e6ded1',
     secondaryColor: '#cfc4b2',
@@ -867,7 +929,8 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     roughness: 0.65,
     metalness: 0.02,
     tileSizeMeters: 0.8,
-    pricePerUnit: 48.0,
+    pricePerUnit: 14.45,
+    priceUzsPerSqm: 185000,
     unit: 'sqm',
     description: 'Textured natural limestone with honed matte surface.',
   },
@@ -875,6 +938,11 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     id: 'floor_terrazzo_bath',
     name: 'Venetian Terrazzo Tile',
     category: 'flooring',
+    flooringCategory: 'kafel',
+    waterproof: true,
+    layoutPattern: 'tile',
+    thicknessMm: 10,
+    dimensionsLabel: '60×60 sm',
     type: 'procedural',
     color: '#ece8e1',
     secondaryColor: '#8d7b68',
@@ -882,7 +950,8 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     roughness: 0.35,
     metalness: 0.05,
     tileSizeMeters: 0.7,
-    pricePerUnit: 52.0,
+    pricePerUnit: 17.19,
+    priceUzsPerSqm: 220000,
     unit: 'sqm',
     description: 'Modern speckled marble-chip terrazzo porcelain ideal for bathrooms & kitchens.',
   },
@@ -890,6 +959,11 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     id: 'floor_mosaic_hex',
     name: 'Hexagon Bathroom Mosaic Tile',
     category: 'flooring',
+    flooringCategory: 'kafel',
+    waterproof: true,
+    layoutPattern: 'tile',
+    thicknessMm: 9,
+    dimensionsLabel: '20×23 sm',
     type: 'procedural',
     color: '#eef2f5',
     secondaryColor: '#94a3b8',
@@ -897,7 +971,8 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     roughness: 0.28,
     metalness: 0.06,
     tileSizeMeters: 0.45,
-    pricePerUnit: 49.0,
+    pricePerUnit: 16.41,
+    priceUzsPerSqm: 210000,
     unit: 'sqm',
     description: 'Crisp matte-satin hexagonal ceramic mosaic tile for wet zones and baths.',
   },
@@ -905,6 +980,11 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     id: 'floor_light_concrete',
     name: 'Architectural Polished Concrete',
     category: 'flooring',
+    flooringCategory: 'kafel',
+    waterproof: true,
+    layoutPattern: 'tile',
+    thicknessMm: 9.5,
+    dimensionsLabel: '60×60 sm',
     type: 'procedural',
     color: '#94a3b8',
     secondaryColor: '#64748b',
@@ -912,7 +992,8 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     roughness: 0.4,
     metalness: 0.08,
     tileSizeMeters: 1.5,
-    pricePerUnit: 32.0,
+    pricePerUnit: 13.67,
+    priceUzsPerSqm: 175000,
     unit: 'sqm',
     description: 'Seamless micro-cement screed with subtle aggregate speckling.',
   },
@@ -920,6 +1001,11 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     id: 'floor_slate_tile',
     name: 'Anthracite Slate Tile',
     category: 'flooring',
+    flooringCategory: 'kafel',
+    waterproof: true,
+    layoutPattern: 'tile',
+    thicknessMm: 10,
+    dimensionsLabel: '60×60 sm',
     type: 'procedural',
     color: '#1e293b',
     secondaryColor: '#0f172a',
@@ -927,7 +1013,8 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     roughness: 0.7,
     metalness: 0.04,
     tileSizeMeters: 0.6,
-    pricePerUnit: 44.0,
+    pricePerUnit: 14.84,
+    priceUzsPerSqm: 190000,
     unit: 'sqm',
     description: 'Cleft-face natural slate with dark charcoal grout joints.',
   },
@@ -935,6 +1022,11 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     id: 'floor_warm_carpet',
     name: 'Soft Woven Wool Carpet',
     category: 'flooring',
+    flooringCategory: 'kovrolin',
+    waterproof: false,
+    layoutPattern: 'roll',
+    thicknessMm: 8,
+    dimensionsLabel: '4.0m rulon',
     type: 'procedural',
     color: '#d8cfc4',
     secondaryColor: '#c4b8aa',
@@ -942,7 +1034,8 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     roughness: 0.96,
     metalness: 0.0,
     tileSizeMeters: 0.6,
-    pricePerUnit: 32.0,
+    pricePerUnit: 24.0,
+    priceUzsPerSqm: 307200,
     unit: 'sqm',
     description: 'Plush warm oatmeal woven wool carpeting for cozy bedrooms and lounges.',
   },

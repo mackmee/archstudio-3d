@@ -1,5 +1,6 @@
 import { Language } from '@/store/usePreferencesStore';
 import { PINTEREST_WALLPAPER_NAMES } from '@/data/pinterestWallpapers';
+import { FLOORING_CATALOG_NAMES } from '@/data/flooringCatalog';
 
 export const translations = {
   uz: {
@@ -400,6 +401,19 @@ export const translations = {
     wpFamGreenSage: 'Yashil & Zaytun',
     wpFamDarkRoyal: 'To‘q Qirollik',
     wpFamRelief3d: '3D Relyef',
+    applyFloorRoomOnly: 'Polni faqat shu xonaga qo‘llash',
+    applyFloorAllRooms: 'Polni barcha xonalarga qo‘llash',
+    floorCatAll: 'Barchasi',
+    floorCatKafel: 'Kafel',
+    floorCatLaminat: 'Laminat',
+    floorCatArcha: 'Archa',
+    floorCatSpc: 'SPC',
+    floorCatParket: 'Parket',
+    floorCatLinoleum: 'Linoleum',
+    floorCatKovrolin: 'Kovrolin',
+    waterproofBadge: 'Suvga 100% chidamli',
+    waterproofShort: 'Suvga chidamli',
+    wetRoomSuitabilityTip: 'Hammom / Sanuzel uchun suvga chidamli Kafel yoki SPC tavsiya etiladi (oddiy laminat namlikdan shishishi mumkin).',
 
     // 3D Design Sidebar
     tabMaterials: 'Materiallar',
@@ -1005,6 +1019,19 @@ export const translations = {
     wpFamGreenSage: 'Зелёный и Шалфей',
     wpFamDarkRoyal: 'Тёмный Королевский',
     wpFamRelief3d: '3D Рельеф',
+    applyFloorRoomOnly: 'Применить пол только к этой комнате',
+    applyFloorAllRooms: 'Применить пол ко всем комнатам',
+    floorCatAll: 'Все',
+    floorCatKafel: 'Кафель',
+    floorCatLaminat: 'Ламинат',
+    floorCatArcha: 'Ёлочка',
+    floorCatSpc: 'SPC',
+    floorCatParket: 'Паркет',
+    floorCatLinoleum: 'Линолеум',
+    floorCatKovrolin: 'Ковролин',
+    waterproofBadge: '100% влагостойкий',
+    waterproofShort: 'Влагостойкий',
+    wetRoomSuitabilityTip: 'Для ванной / санузла рекомендуется влагостойкий Кафель или SPC (обычный ламинат боится влаги).',
 
     // 3D Design Sidebar
     tabMaterials: 'Материалы',
@@ -1230,6 +1257,7 @@ export function getTranslation(language: Language, key: TranslationKey): string 
  */
 export const materialNames: Record<string, { uz: string; ru: string }> = {
   ...PINTEREST_WALLPAPER_NAMES,
+  ...FLOORING_CATALOG_NAMES,
   wp_damask_pearl_silver: { uz: 'Klassik Marvarid-Kumush Damask (1.06m)', ru: 'Классический Жемчужно-Серебряный Дамаск' },
   wp_damask_navy_cream: { uz: 'Qirollik Moviy va Qaymoq Damask (1.06m)', ru: 'Королевский Синий и Кремовый Дамаск' },
   wp_damask_silver_silk: { uz: 'Platina Kumush Ipak Damask (1.06m)', ru: 'Платиновый Серебряный Шёлковый Дамаск' },

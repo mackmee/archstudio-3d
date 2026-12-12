@@ -409,6 +409,7 @@ export const Scene3D: React.FC = () => {
         {/* Floor, Ceiling, Ground Plane, Dark Studio Plinth & Room Labels */}
         <FloorAndCeiling
           walls={walls}
+          openings={openings}
           rooms={rooms}
           ceilingHeight={ceilingHeight}
           showCeiling={view3dSettings.showCeiling}

@@ -24,7 +24,14 @@ import {
 } from '@/types/floorplan';
 import { distance } from '@/lib/geometry';
 import { splitWallsAtIntersections, getRoomBoundingWalls } from '@/lib/wallGeometry';
-import { recomputeRoomsFromWalls, getRoomInteriorWallFaces } from '@/lib/roomTopology';
+import {
+  recomputeRoomsFromWalls,
+  getRoomInteriorWallFaces,
+  hydrateRoomsFloorTopology,
+  isWetRoomName,
+  getDefaultFloorMaterialForRoom,
+} from '@/lib/roomTopology';
+import { getMaterialById } from '@/data/materials';
 import { getUzbekistanMarketPreset } from '@/lib/estimator';
 import { classifyExteriorWalls } from '@/lib/revitSrnEngine';
 import {
@@ -151,6 +158,8 @@ interface FloorplanStore extends ProjectState {
   setWallMaterial: (wallId: string, materialId: string, side: 'left' | 'right' | 'both') => void;
   applyMaterialToAllWalls: (materialId: string) => void;
   setFloorMaterial: (materialId: string) => void;
+  setRoomFloorMaterial: (roomId: string, materialId: string) => void;
+  applyFloorMaterialToAllRooms: (materialId: string) => void;
   setCeilingMaterial: (materialId: string) => void;
   // Stage 16: Custom Uploaded & Online CC0 PBR Materials
   customMaterials: MaterialItem[];
@@ -607,9 +616,20 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
         materialLeftId: wallMatId,
         materialRightId: wallMatId,
       }));
+      const isChosenWaterproof = Boolean(getMaterialById(floorMatId).waterproof);
+      const updatedRooms = state.rooms.map((r) => ({
+        ...r,
+        floorMaterialId:
+          isWetRoomName(r.name) && !isChosenWaterproof
+            ? r.floorMaterialId && getMaterialById(r.floorMaterialId).waterproof
+              ? r.floorMaterialId
+              : 'tile_travertine_matte_60x60'
+            : floorMatId,
+      }));
 
       set((s) => ({
         walls: updatedWalls,
+        rooms: updatedRooms,
         floorMaterialId: floorMatId,
         ceilingMaterialId: ceilMatId,
         activeStyleId: presetKey === 'scandi_bright' ? 'scandinavian' : presetKey,
@@ -668,8 +688,20 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
         return f;
       });
 
+      const isThemeFloorWaterproof = Boolean(getMaterialById(floorMatId).waterproof);
+      const updatedRooms = state.rooms.map((r) => ({
+        ...r,
+        floorMaterialId:
+          isWetRoomName(r.name) && !isThemeFloorWaterproof
+            ? r.floorMaterialId && getMaterialById(r.floorMaterialId).waterproof
+              ? r.floorMaterialId
+              : 'tile_travertine_matte_60x60'
+            : floorMatId,
+      }));
+
       set((s) => ({
         walls: updatedWalls,
+        rooms: updatedRooms,
         furniture: updatedFurniture,
         floorMaterialId: floorMatId,
         ceilingMaterialId: ceilMatId,
@@ -875,7 +907,27 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
 
     setFloorMaterial: (materialId) => {
       pushHistory();
-      set({ floorMaterialId: materialId });
+      set((state) => ({
+        floorMaterialId: materialId,
+        rooms: state.rooms.map((r) => ({ ...r, floorMaterialId: materialId })),
+      }));
+    },
+
+    setRoomFloorMaterial: (roomId, materialId) => {
+      pushHistory();
+      set((state) => ({
+        rooms: state.rooms.map((r) =>
+          r.id === roomId ? { ...r, floorMaterialId: materialId } : r
+        ),
+      }));
+    },
+
+    applyFloorMaterialToAllRooms: (materialId) => {
+      pushHistory();
+      set((state) => ({
+        floorMaterialId: materialId,
+        rooms: state.rooms.map((r) => ({ ...r, floorMaterialId: materialId })),
+      }));
     },
 
     setCeilingMaterial: (materialId) => {
@@ -1029,9 +1081,19 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
     addRoom: (roomData) => {
       pushHistory();
       const id = `room_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const newRoom: Room = { ...roomData, id };
+      const newRoom: Room = {
+        ...roomData,
+        id,
+        floorMaterialId:
+          roomData.floorMaterialId ||
+          getDefaultFloorMaterialForRoom(roomData.name, get().floorMaterialId),
+      };
       set((state) => ({
-        rooms: [...state.rooms, newRoom],
+        rooms: hydrateRoomsFloorTopology(
+          state.walls,
+          [...state.rooms, newRoom],
+          state.floorMaterialId
+        ),
         selectedId: id,
       }));
       return id;
@@ -1378,6 +1440,12 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
         },
       ];
 
+      const hydratedSampleRooms = hydrateRoomsFloorTopology(
+        sampleWalls,
+        sampleRooms,
+        'lam_corona_1045'
+      );
+
       set({
         projectName: 'Sample 84 m² Apartment',
         targetAreaSqm: 84,
@@ -1386,11 +1454,11 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
         currentMode: '2d',
         pixelsPerMeter: 60,
         ceilingHeight: 2.8,
-        floorMaterialId: 'floor_natural_oak',
+        floorMaterialId: 'lam_corona_1045',
         ceilingMaterialId: 'ceil_matte_white',
         walls: sampleWalls,
         openings: sampleOpenings,
-        rooms: sampleRooms,
+        rooms: hydratedSampleRooms,
         furniture: sampleFurniture,
         customMaterialPrices: {},
         customFurniturePrices: {},
@@ -1403,6 +1471,11 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
     },
 
     loadGeneratedVariant: (variant) => {
+      const hydratedRooms = hydrateRoomsFloorTopology(
+        variant.walls,
+        variant.rooms,
+        DEFAULT_FLOOR_MATERIAL_ID
+      );
       set({
         projectName: `${variant.title} (${variant.totalAreaSqm} m²)`,
         targetAreaSqm: variant.totalAreaSqm,
@@ -1415,7 +1488,7 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
         ceilingMaterialId: DEFAULT_CEILING_MATERIAL_ID,
         walls: variant.walls,
         openings: variant.openings,
-        rooms: variant.rooms,
+        rooms: hydratedRooms,
         furniture: variant.furniture,
         customMaterialPrices: {},
         customFurniturePrices: {},
@@ -1439,6 +1512,13 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
     setIsSaving: (saving) => set({ isSaving: saving }),
 
     loadProjectData: ({ id, name, floorplan_data, updated_at }) => {
+      const loadedWalls = floorplan_data?.walls ?? [];
+      const loadedFloorId = floorplan_data?.floorMaterialId ?? DEFAULT_FLOOR_MATERIAL_ID;
+      const hydratedRooms = hydrateRoomsFloorTopology(
+        loadedWalls,
+        floorplan_data?.rooms ?? [],
+        loadedFloorId
+      );
       set({
         currentProjectId: id,
         lastSavedAt: updated_at || new Date().toISOString(),
@@ -1449,11 +1529,11 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
         pixelsPerMeter: floorplan_data?.pixelsPerMeter ?? 60,
         ceilingHeight: floorplan_data?.ceilingHeight ?? 2.8,
         backgroundImage: floorplan_data?.backgroundImage ?? null,
-        walls: floorplan_data?.walls ?? [],
+        walls: loadedWalls,
         openings: floorplan_data?.openings ?? [],
-        rooms: floorplan_data?.rooms ?? [],
+        rooms: hydratedRooms,
         furniture: floorplan_data?.furniture ?? [],
-        floorMaterialId: floorplan_data?.floorMaterialId ?? DEFAULT_FLOOR_MATERIAL_ID,
+        floorMaterialId: loadedFloorId,
         ceilingMaterialId: floorplan_data?.ceilingMaterialId ?? DEFAULT_CEILING_MATERIAL_ID,
         customMaterialPrices: floorplan_data?.customMaterialPrices ?? {},
         customFurniturePrices: floorplan_data?.customFurniturePrices ?? {},

@@ -30,6 +30,8 @@ import {
   DEFAULT_FLOOR_MATERIAL_ID,
   DEFAULT_CEILING_MATERIAL_ID,
   DEFAULT_WALL_MATERIAL_ID,
+  MaterialItem,
+  syncCustomMaterialsRegistry,
 } from '@/data/materials';
 import {
   COLOR_PALETTES,
@@ -149,6 +151,11 @@ interface FloorplanStore extends ProjectState {
   applyMaterialToAllWalls: (materialId: string) => void;
   setFloorMaterial: (materialId: string) => void;
   setCeilingMaterial: (materialId: string) => void;
+  // Stage 16: Custom Uploaded & Online CC0 PBR Materials
+  customMaterials: MaterialItem[];
+  addCustomMaterial: (mat: MaterialItem) => void;
+  updateCustomMaterialTileSize: (id: string, tileSizeMeters: number) => void;
+  removeCustomMaterial: (id: string) => void;
 
   // Active UI & Editor State
   activeTool: ToolType;
@@ -315,6 +322,32 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
 
     view2DMode: 'clean',
     setView2DMode: (mode) => set({ view2DMode: mode }),
+
+    customMaterials: [],
+    addCustomMaterial: (mat) =>
+      set((s) => {
+        const exists = s.customMaterials.some((m) => m.id === mat.id);
+        const next = exists
+          ? s.customMaterials.map((m) => (m.id === mat.id ? mat : m))
+          : [mat, ...s.customMaterials];
+        syncCustomMaterialsRegistry(next);
+        return { customMaterials: next };
+      }),
+    updateCustomMaterialTileSize: (id, tileSizeMeters) =>
+      set((s) => {
+        const clamped = Math.max(0.25, Math.min(3.5, Number(tileSizeMeters.toFixed(2))));
+        const next = s.customMaterials.map((m) =>
+          m.id === id ? { ...m, tileSizeMeters: clamped } : m
+        );
+        syncCustomMaterialsRegistry(next);
+        return { customMaterials: next };
+      }),
+    removeCustomMaterial: (id) =>
+      set((s) => {
+        const next = s.customMaterials.filter((m) => m.id !== id);
+        syncCustomMaterialsRegistry(next);
+        return { customMaterials: next };
+      }),
 
     splitAllWallsAtIntersections: () => {
       const { walls, openings } = get();

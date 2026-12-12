@@ -40,7 +40,11 @@ import {
   Pipette,
   Shuffle,
   Layers,
+  Globe,
+  ImagePlus,
 } from 'lucide-react';
+import { OnlineAssetBrowserModal } from './OnlineAssetBrowserModal';
+import { resolveRenderableTextureUrl } from '@/lib/textures';
 
 type SidebarTopTab = 'materials' | 'themes' | 'furniture';
 type ThemesSubTab = 'palettes' | 'styles';
@@ -49,6 +53,7 @@ export const DesignSidebar: React.FC = () => {
   const {
     walls,
     rooms,
+    ceilingHeight,
     selected3DTarget,
     setSelected3DTarget,
     setWallMaterial,
@@ -62,6 +67,10 @@ export const DesignSidebar: React.FC = () => {
     setFloorMaterial,
     ceilingMaterialId,
     setCeilingMaterial,
+    customMaterials,
+    addCustomMaterial,
+    updateCustomMaterialTileSize,
+    removeCustomMaterial,
     furniture,
     addFurniture,
     updateFurniture,
@@ -107,6 +116,11 @@ export const DesignSidebar: React.FC = () => {
   // Furniture Sub-state
   const [furnitureCategory, setFurnitureCategory] = useState<FurnitureCategory | 'all'>('all');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const customImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Stage 16: Online CC0 Asset Browser Modal state
+  const [isOnlineBrowserOpen, setIsOnlineBrowserOpen] = useState(false);
+  const [onlineBrowserMode, setOnlineBrowserMode] = useState<'textures' | 'models'>('textures');
 
   // Eye-Dropper sampling effect: when active and user clicks on a 3D element
   useEffect(() => {
@@ -272,7 +286,13 @@ export const DesignSidebar: React.FC = () => {
   const handlePlaceFurniture = (catItem: typeof FURNITURE_CATALOG[0]) => {
     let px = 3.5,
       pz = 3.0;
-    if (rooms.length > 0) {
+    const focusedRoom = view3dSettings.focusedRoomId
+      ? rooms.find((r) => r.id === view3dSettings.focusedRoomId)
+      : null;
+    if (focusedRoom) {
+      px = focusedRoom.x;
+      pz = focusedRoom.y;
+    } else if (rooms.length > 0) {
       px = rooms[0].x;
       pz = rooms[0].y;
     } else if (walls.length > 0) {
@@ -280,15 +300,89 @@ export const DesignSidebar: React.FC = () => {
       pz = walls[0].start.y + 1.0;
     }
 
+    const mountY =
+      catItem.mountType === 'ceiling'
+        ? ceilingHeight
+        : catItem.mountType === 'wall'
+        ? catItem.defaultElevation ?? 1.45
+        : 0;
+
     addFurniture({
       catalogId: catItem.id,
       name: furnitureNames[catItem.id]?.[language] || catItem.name,
-      position: [px, 0, pz],
+      position: [px, mountY, pz],
       rotationY: 0,
       scale: 1,
       color: catItem.defaultColor,
       price: catItem.price,
     });
+
+    showFeedback(
+      `${furnitureNames[catItem.id]?.[language] || catItem.name} ${
+        language === 'uz' ? 'sahnaga qo‘yildi' : 'добавлено в сцену'
+      }`
+    );
+  };
+
+  // Stage 16: Custom Wallpaper / Tile image upload (.jpg / .png / .webp)
+  const handleCustomTextureUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawUrl) return;
+
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 1024;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height, 1));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(64, Math.round(img.width * scale));
+        canvas.height = Math.max(64, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        let finalUrl = rawUrl;
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          finalUrl = canvas.toDataURL('image/jpeg', 0.88);
+        }
+
+        const cleanName = file.name.replace(/\.[^/.]+$/, '').slice(0, 36) || 'Custom Texture';
+        const targetCategory: MaterialCategory =
+          activeCategory === 'paint' ? 'wallpaper' : activeCategory;
+        const matId = `custom_tex_${Date.now()}`;
+
+        const newMat: MaterialItem = {
+          id: matId,
+          name: cleanName,
+          category: targetCategory,
+          type: 'pbr',
+          color: '#ffffff',
+          roughness: targetCategory === 'flooring' ? 0.42 : 0.72,
+          metalness: 0.03,
+          tileSizeMeters: targetCategory === 'flooring' ? 1.0 : 0.8,
+          pricePerUnit: targetCategory === 'flooring' ? 40 : 35,
+          unit: targetCategory === 'flooring' ? 'sqm' : 'roll',
+          description:
+            language === 'uz' ? 'Yuklangan rasm (PBR tekstura)' : 'Загруженная текстура',
+          diffuseUrl: finalUrl,
+          previewUrl: finalUrl,
+          isCustom: true,
+          source: 'upload',
+        };
+
+        addCustomMaterial(newMat);
+        setActiveCategory(targetCategory);
+        handleSelectMaterial(newMat);
+        showFeedback(
+          `${cleanName} ${language === 'uz' ? 'yuklandi va qo‘llandi!' : 'загружено и применено!'}`
+        );
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   const handleCustomGlbUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -330,10 +424,14 @@ export const DesignSidebar: React.FC = () => {
     { id: 'living', label: language === 'uz' ? 'Mehmonxona' : 'Гостиная' },
     { id: 'bedroom', label: language === 'uz' ? 'Yotoqxona' : 'Спальня' },
     { id: 'kitchen', label: language === 'uz' ? 'Oshxona' : 'Кухня' },
+    { id: 'bathroom', label: language === 'uz' ? 'Hammom' : 'Ванная' },
+    { id: 'lighting', label: language === 'uz' ? 'Yoritish' : 'Свет' },
     { id: 'curtains', label: language === 'uz' ? 'Pardalar' : 'Шторы' },
     { id: 'decor', label: language === 'uz' ? 'Bezak' : 'Декор' },
   ];
 
+  // Subscribe to customMaterials so list refreshes immediately when user uploads/imports textures
+  void customMaterials;
   const categoryMaterials = getMaterialsByCategory(activeCategory);
   const filteredFurniture = getFurnitureByCategory(furnitureCategory);
 
@@ -359,13 +457,63 @@ export const DesignSidebar: React.FC = () => {
         isCollapsed ? 'w-0' : 'w-[360px] lg:w-[380px]'
       }`}
     >
-      {/* Hidden GLB File Input */}
+      {/* Hidden GLB & Custom Image File Inputs */}
       <input
         ref={fileInputRef}
         type="file"
         accept=".glb,.gltf"
         className="hidden"
         onChange={handleCustomGlbUpload}
+      />
+      <input
+        ref={customImageInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={handleCustomTextureUpload}
+      />
+
+      {/* Online CC0 Asset Browser Modal (Poly Haven & AmbientCG) */}
+      <OnlineAssetBrowserModal
+        isOpen={isOnlineBrowserOpen}
+        initialMode={onlineBrowserMode}
+        activeMaterialCategory={activeCategory}
+        onClose={() => setIsOnlineBrowserOpen(false)}
+        onApplyOnlineMaterial={(mat) => {
+          addCustomMaterial(mat);
+          setActiveCategory(mat.category);
+          handleSelectMaterial(mat);
+          showFeedback(
+            `${mat.name} ${language === 'uz' ? 'qo‘llandi!' : 'применено!'}`
+          );
+        }}
+        onPlaceOnlineModel={({ name, modelUrl }) => {
+          let px = 3.5,
+            pz = 3.0;
+          const focusedRoom = view3dSettings.focusedRoomId
+            ? rooms.find((r) => r.id === view3dSettings.focusedRoomId)
+            : null;
+          if (focusedRoom) {
+            px = focusedRoom.x;
+            pz = focusedRoom.y;
+          } else if (rooms.length > 0) {
+            px = rooms[0].x;
+            pz = rooms[0].y;
+          }
+          addFurniture({
+            catalogId: 'custom_glb',
+            name,
+            position: [px, 0, pz],
+            rotationY: 0,
+            scale: 1,
+            customGlbUrl: modelUrl,
+            price: 220,
+          });
+          setActiveTab('furniture');
+          showFeedback(
+            `${name} ${language === 'uz' ? '3D sahnaga qo‘yildi!' : 'добавлено в 3D сцену!'}`
+          );
+        }}
       />
 
       {/* Collapse / Expand Toggle Button (Anchored to left edge of sidebar) */}
@@ -607,7 +755,7 @@ export const DesignSidebar: React.FC = () => {
             </div>
 
             {/* 4 Material Category Pills */}
-            <div className="grid grid-cols-4 px-3.5 py-2.5 gap-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-950/40 shrink-0">
+            <div className="grid grid-cols-4 px-3.5 py-2 gap-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-950/40 shrink-0">
               {categories.map((cat) => (
                 <button
                   key={cat.id}
@@ -624,66 +772,150 @@ export const DesignSidebar: React.FC = () => {
               ))}
             </div>
 
+            {/* Stage 16: Quick Upload Custom Wallpaper/Tile + Live CC0 Online Texture Library */}
+            <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-950/40 flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => customImageInputRef.current?.click()}
+                className="flex-1 py-1.5 px-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-dashed border-cyan-500/40 text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer truncate"
+                title={getTranslation(language, 'uploadCustomTextureBtn')}
+              >
+                <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{getTranslation(language, 'uploadCustomTextureShort')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlineBrowserMode('textures');
+                  setIsOnlineBrowserOpen(true);
+                }}
+                className="py-1.5 px-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-500/35 text-[11px] font-bold flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+                title={getTranslation(language, 'openOnlineLibraryBtn')}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{getTranslation(language, 'openOnlineLibraryShort')}</span>
+              </button>
+            </div>
+
             {/* Tall, Unobstructed Scrollable Material Cards */}
             <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
               {categoryMaterials.map((item) => {
                 const isCurrent = currentActiveMaterialId === item.id;
                 const displayName = materialNames[item.id]?.[language] || item.name;
+                const thumbUrl = item.previewUrl || item.diffuseUrl;
 
                 return (
                   <div
                     key={item.id}
                     onClick={() => handleSelectMaterial(item)}
-                    className={`group cursor-pointer rounded-xl p-3 border transition-all duration-150 flex items-center gap-3 ${
+                    className={`group cursor-pointer rounded-xl p-3 border transition-all duration-150 space-y-2 ${
                       isCurrent
                         ? 'bg-cyan-50 dark:bg-cyan-950/35 border-cyan-500/60 shadow-md shadow-cyan-500/10'
                         : 'bg-white dark:bg-slate-950/55 hover:bg-slate-50 dark:hover:bg-slate-800/60 border-slate-200 dark:border-slate-800/80 hover:border-slate-300 dark:hover:border-slate-700'
                     }`}
                   >
-                    <div
-                      className="w-13 h-13 rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-inner shrink-0 relative overflow-hidden"
-                      style={{ backgroundColor: item.color }}
-                    >
-                      {item.secondaryColor && (
-                        <div
-                          className="absolute inset-0 opacity-40"
-                          style={{
-                            backgroundImage:
-                              item.pattern === 'stripes'
-                                ? `repeating-linear-gradient(90deg, ${item.secondaryColor}, ${item.secondaryColor} 4px, transparent 4px, transparent 8px)`
-                                : item.pattern === 'brick'
-                                ? `repeating-linear-gradient(0deg, ${item.secondaryColor}, ${item.secondaryColor} 2px, transparent 2px, transparent 8px)`
-                                : item.pattern === 'wood_planks'
-                                ? `repeating-linear-gradient(0deg, ${item.secondaryColor}, ${item.secondaryColor} 3px, transparent 3px, transparent 12px)`
-                                : item.pattern === 'herringbone'
-                                ? `repeating-linear-gradient(45deg, ${item.secondaryColor}, ${item.secondaryColor} 4px, transparent 4px, transparent 10px)`
-                                : `radial-gradient(circle, ${item.secondaryColor} 20%, transparent 20%)`,
-                            backgroundSize: '12px 12px',
-                          }}
-                        />
-                      )}
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="w-13 h-13 rounded-xl border border-slate-200 dark:border-slate-700/80 shadow-inner shrink-0 relative overflow-hidden"
+                        style={{ backgroundColor: item.color }}
+                      >
+                        {thumbUrl ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={resolveRenderableTextureUrl(thumbUrl)}
+                            alt={displayName}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          item.secondaryColor && (
+                            <div
+                              className="absolute inset-0 opacity-45"
+                              style={{
+                                backgroundImage:
+                                  item.pattern === 'stripes'
+                                    ? `repeating-linear-gradient(90deg, ${item.secondaryColor}, ${item.secondaryColor} 4px, transparent 4px, transparent 8px)`
+                                    : item.pattern === 'brick'
+                                    ? `repeating-linear-gradient(0deg, ${item.secondaryColor}, ${item.secondaryColor} 2px, transparent 2px, transparent 8px)`
+                                    : item.pattern === 'wood_planks'
+                                    ? `repeating-linear-gradient(0deg, ${item.secondaryColor}, ${item.secondaryColor} 3px, transparent 3px, transparent 12px)`
+                                    : item.pattern === 'herringbone' || item.pattern === 'chevron_wood'
+                                    ? `repeating-linear-gradient(45deg, ${item.secondaryColor}, ${item.secondaryColor} 4px, transparent 4px, transparent 10px)`
+                                    : `radial-gradient(circle, ${item.secondaryColor} 22%, transparent 22%)`,
+                                backgroundSize: '12px 12px',
+                              }}
+                            />
+                          )
+                        )}
 
-                      {isCurrent && (
-                        <div className="absolute inset-0 bg-cyan-500/25 flex items-center justify-center text-cyan-800 dark:text-white">
-                          <Check className="w-5 h-5 drop-shadow" />
+                        {isCurrent && (
+                          <div className="absolute inset-0 bg-cyan-500/25 flex items-center justify-center text-cyan-800 dark:text-white">
+                            <Check className="w-5 h-5 drop-shadow" />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1">
+                          <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-cyan-600 dark:group-hover:text-cyan-300 transition">
+                            {displayName}
+                          </h4>
+                          {item.isCustom && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeCustomMaterial(item.id);
+                              }}
+                              className="p-1 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition shrink-0"
+                              title={getTranslation(language, 'deleteItem')}
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
                         </div>
-                      )}
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-cyan-600 dark:group-hover:text-cyan-300 transition">
-                        {displayName}
-                      </h4>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        {item.description || `${item.pattern || 'solid'} finish`}
-                      </p>
-                      <div className="flex items-center gap-1.5 mt-1">
-                        <span className="text-xs font-mono text-amber-600 dark:text-amber-400 font-bold">
-                          {formatPrice(item.pricePerUnit, currency, language, usdToUzsRate)}
-                        </span>
-                        <span className="text-[10px] text-slate-400">/ {item.unit}</span>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          {item.description || `${item.pattern || 'solid'} finish`}
+                        </p>
+                        <div className="flex items-center gap-1.5 mt-1">
+                          <span className="text-xs font-mono text-amber-600 dark:text-amber-400 font-bold">
+                            {formatPrice(item.pricePerUnit, currency, language, usdToUzsRate)}
+                          </span>
+                          <span className="text-[10px] text-slate-400">/ {item.unit}</span>
+                          {item.isCustom && (
+                            <span className="ml-auto text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+                              PBR
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
+
+                    {/* Inline Tiling Scale Slider for Custom / CC0 PBR Textures */}
+                    {item.isCustom && (
+                      <div
+                        className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span className="font-semibold shrink-0">
+                          {getTranslation(language, 'customTileScaleLabel')}:
+                        </span>
+                        <input
+                          type="range"
+                          min={0.3}
+                          max={2.5}
+                          step={0.1}
+                          value={item.tileSizeMeters}
+                          onChange={(e) =>
+                            updateCustomMaterialTileSize(item.id, parseFloat(e.target.value))
+                          }
+                          className="flex-1 accent-cyan-500 h-1.5 cursor-pointer"
+                        />
+                        <span className="font-mono font-bold text-slate-700 dark:text-slate-300 w-9 text-right">
+                          {item.tileSizeMeters.toFixed(1)}m
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -912,16 +1144,31 @@ export const DesignSidebar: React.FC = () => {
         {/* ============================================================ */}
         {activeTab === 'furniture' && (
           <div className="flex-1 flex flex-col overflow-hidden animate-in fade-in duration-150">
-            {/* Custom .GLB Upload Button */}
+            {/* Custom .GLB Upload + Online CC0 3D Models Browser */}
             <div className="p-3.5 border-b border-slate-200 dark:border-slate-800/80 bg-slate-50/90 dark:bg-slate-950/60 shrink-0 space-y-2">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full py-2 px-3 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-dashed border-amber-500/40 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
-              >
-                <Upload className="w-4 h-4" />
-                <span>{getTranslation(language, 'uploadGlb')}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex-1 py-2 px-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-dashed border-amber-500/40 text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer truncate"
+                >
+                  <Upload className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{getTranslation(language, 'uploadGlb')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOnlineBrowserMode('models');
+                    setIsOnlineBrowserOpen(true);
+                  }}
+                  className="py-2 px-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-500/35 text-[11px] font-bold flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+                  title={getTranslation(language, 'openOnlineLibraryBtn')}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{getTranslation(language, 'openOnlineModelsShort')}</span>
+                </button>
+              </div>
 
               {!selectedFurniture && (
                 <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
@@ -1049,9 +1296,21 @@ export const DesignSidebar: React.FC = () => {
                     className="rounded-xl p-3 bg-white dark:bg-slate-950/55 hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-slate-200 dark:border-slate-800/80 transition-all flex items-center justify-between gap-3 group shadow-2xs"
                   >
                     <div className="flex-1 min-w-0">
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-amber-600 dark:group-hover:text-amber-300 transition">
-                        {displayName}
-                      </h4>
+                      <div className="flex items-center gap-1.5">
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-amber-600 dark:group-hover:text-amber-300 transition">
+                          {displayName}
+                        </h4>
+                        {item.mountType === 'ceiling' && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
+                            {language === 'uz' ? 'Shiftga' : 'Потолок'}
+                          </span>
+                        )}
+                        {item.mountType === 'wall' && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 shrink-0">
+                            {language === 'uz' ? 'Devorga' : 'Стена'}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-slate-400 mt-0.5">
                         {item.dimensions.width}m × {item.dimensions.depth}m (H: {item.dimensions.height}m)
                       </p>

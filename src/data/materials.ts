@@ -6,17 +6,24 @@ export type PatternType =
   | 'brick'
   | 'wood_planks'
   | 'herringbone'
+  | 'chevron_wood'
   | 'marble_tile'
+  | 'calacatta_gold'
   | 'ceramic_tile'
+  | 'terrazzo'
+  | 'mosaic_hex'
   | 'plaster'
   | 'acoustic_slats'
+  | 'geometric_3d'
+  | 'gold_botanical'
+  | 'silk_damask'
   | 'solid';
 
 export interface MaterialItem {
   id: string;
   name: string;
   category: MaterialCategory;
-  type: 'solid' | 'procedural';
+  type: 'solid' | 'procedural' | 'pbr';
   color: string;
   secondaryColor?: string;
   pattern?: PatternType;
@@ -26,11 +33,18 @@ export interface MaterialItem {
   pricePerUnit: number; // in USD
   unit: 'roll' | 'liter' | 'sqm';
   description?: string;
+  // Stage 16: Real PBR image texture maps (custom uploads, Poly Haven, AmbientCG, or local manifest)
+  diffuseUrl?: string;
+  normalUrl?: string;
+  roughnessUrl?: string;
+  previewUrl?: string;
+  isCustom?: boolean;
+  source?: 'builtin' | 'upload' | 'polyhaven' | 'ambientcg';
 }
 
 export const MATERIALS_CATALOG: MaterialItem[] = [
   // ==========================================
-  // WALLPAPERS (6 Items)
+  // WALLPAPERS (10 Items)
   // ==========================================
   {
     id: 'wp_linen_beige',
@@ -78,6 +92,51 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     description: 'Subtle sage-leaf damask pattern with gentle luster.',
   },
   {
+    id: 'wp_geometric_3d',
+    name: '3D Geometric Relief Wallpaper',
+    category: 'wallpaper',
+    type: 'procedural',
+    color: '#ece7df',
+    secondaryColor: '#b8aa96',
+    pattern: 'geometric_3d',
+    roughness: 0.68,
+    metalness: 0.08,
+    tileSizeMeters: 0.55,
+    pricePerUnit: 54.0,
+    unit: 'roll',
+    description: 'Architectural 3D isometric faceted wallcovering for living room feature walls.',
+  },
+  {
+    id: 'wp_botanical_gold',
+    name: 'Botanical Gold Leaf Wallpaper',
+    category: 'wallpaper',
+    type: 'procedural',
+    color: '#f2ede4',
+    secondaryColor: '#c59b43',
+    pattern: 'gold_botanical',
+    roughness: 0.52,
+    metalness: 0.24,
+    tileSizeMeters: 0.65,
+    pricePerUnit: 68.0,
+    unit: 'roll',
+    description: 'Luxury cream textured wallpaper accented with brushed champagne-gold palm motifs.',
+  },
+  {
+    id: 'wp_silk_champagne',
+    name: 'Neoclassic Silk Damask',
+    category: 'wallpaper',
+    type: 'procedural',
+    color: '#efe7db',
+    secondaryColor: '#d1bfa7',
+    pattern: 'silk_damask',
+    roughness: 0.48,
+    metalness: 0.16,
+    tileSizeMeters: 0.7,
+    pricePerUnit: 58.0,
+    unit: 'roll',
+    description: 'Lustrous champagne-beige woven silk damask for classical reception halls.',
+  },
+  {
     id: 'wp_exposed_brick',
     name: 'Loft Exposed Brick',
     category: 'wallpaper',
@@ -109,7 +168,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
   },
   {
     id: 'wp_acoustic_slats',
-    name: 'Wood Acoustic Slats',
+    name: 'Wood Acoustic Slats (Reyka)',
     category: 'wallpaper',
     type: 'procedural',
     color: '#b45309',
@@ -120,11 +179,26 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     tileSizeMeters: 0.6,
     pricePerUnit: 65.0,
     unit: 'roll',
-    description: 'Contemporary vertical acoustic oak slats over black acoustic felt.',
+    description: 'Contemporary vertical fluted oak slats over dark acoustic felt.',
+  },
+  {
+    id: 'wp_concrete_loft',
+    name: 'Architectural Concrete Loft',
+    category: 'wallpaper',
+    type: 'procedural',
+    color: '#a3acb8',
+    secondaryColor: '#7c8694',
+    pattern: 'plaster',
+    roughness: 0.78,
+    metalness: 0.04,
+    tileSizeMeters: 1.2,
+    pricePerUnit: 46.0,
+    unit: 'roll',
+    description: 'Matte raw architectural microcement wall texture for minimalist loft spaces.',
   },
 
   // ==========================================
-  // WALL PAINTS (6 Items)
+  // WALL PAINTS (8 Items)
   // ==========================================
   {
     id: 'paint_pure_white',
@@ -153,6 +227,19 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     description: 'Timeless blend of grey and beige creating cozy interior warmth.',
   },
   {
+    id: 'paint_alabaster_cream',
+    name: 'Soft Alabaster Cream',
+    category: 'paint',
+    type: 'solid',
+    color: '#f5efe6',
+    roughness: 0.82,
+    metalness: 0.0,
+    tileSizeMeters: 1.0,
+    pricePerUnit: 20.0,
+    unit: 'liter',
+    description: 'Warm daylight ivory matte paint ideal for open living spaces.',
+  },
+  {
     id: 'paint_soft_sage',
     name: 'Muted Eucalyptus Sage',
     category: 'paint',
@@ -164,6 +251,19 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     pricePerUnit: 24.0,
     unit: 'liter',
     description: 'Calming botanical green with earthy undertones.',
+  },
+  {
+    id: 'paint_dusty_blush',
+    name: 'Warm Dusty Blush',
+    category: 'paint',
+    type: 'solid',
+    color: '#dfd0cb',
+    roughness: 0.8,
+    metalness: 0.0,
+    tileSizeMeters: 1.0,
+    pricePerUnit: 23.0,
+    unit: 'liter',
+    description: 'Gentle muted rose-clay matte finish for tranquil bedrooms.',
   },
   {
     id: 'paint_terracotta',
@@ -206,7 +306,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
   },
 
   // ==========================================
-  // FLOORINGS (6 Items)
+  // FLOORINGS & BATHROOM TILES (11 Items)
   // ==========================================
   {
     id: 'floor_natural_oak',
@@ -222,6 +322,21 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     pricePerUnit: 38.0,
     unit: 'sqm',
     description: 'Engineered wide-plank oak with brushed satin sheen.',
+  },
+  {
+    id: 'floor_oak_chevron',
+    name: 'Honey Oak Chevron Parquet',
+    category: 'flooring',
+    type: 'procedural',
+    color: '#c79f6e',
+    secondaryColor: '#b08655',
+    pattern: 'chevron_wood',
+    roughness: 0.48,
+    metalness: 0.06,
+    tileSizeMeters: 0.9,
+    pricePerUnit: 56.0,
+    unit: 'sqm',
+    description: 'Warm golden oak French chevron parquet with refined beveled joints.',
   },
   {
     id: 'floor_walnut_herringbone',
@@ -254,6 +369,21 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     description: 'Large-format Italian white marble with soft grey veining.',
   },
   {
+    id: 'floor_calacatta_gold',
+    name: 'Calacatta Gold Porcelain',
+    category: 'flooring',
+    type: 'procedural',
+    color: '#fbf9f5',
+    secondaryColor: '#c8a253',
+    pattern: 'calacatta_gold',
+    roughness: 0.14,
+    metalness: 0.12,
+    tileSizeMeters: 1.2,
+    pricePerUnit: 86.0,
+    unit: 'sqm',
+    description: 'Bookmatched luxury white porcelain slab with warm gold & taupe veining.',
+  },
+  {
     id: 'floor_warm_travertine',
     name: 'Honed Roman Travertine',
     category: 'flooring',
@@ -267,6 +397,36 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     pricePerUnit: 48.0,
     unit: 'sqm',
     description: 'Textured natural limestone with honed matte surface.',
+  },
+  {
+    id: 'floor_terrazzo_bath',
+    name: 'Venetian Terrazzo Tile',
+    category: 'flooring',
+    type: 'procedural',
+    color: '#ece8e1',
+    secondaryColor: '#8d7b68',
+    pattern: 'terrazzo',
+    roughness: 0.35,
+    metalness: 0.05,
+    tileSizeMeters: 0.7,
+    pricePerUnit: 52.0,
+    unit: 'sqm',
+    description: 'Modern speckled marble-chip terrazzo porcelain ideal for bathrooms & kitchens.',
+  },
+  {
+    id: 'floor_mosaic_hex',
+    name: 'Hexagon Bathroom Mosaic Tile',
+    category: 'flooring',
+    type: 'procedural',
+    color: '#eef2f5',
+    secondaryColor: '#94a3b8',
+    pattern: 'mosaic_hex',
+    roughness: 0.28,
+    metalness: 0.06,
+    tileSizeMeters: 0.45,
+    pricePerUnit: 49.0,
+    unit: 'sqm',
+    description: 'Crisp matte-satin hexagonal ceramic mosaic tile for wet zones and baths.',
   },
   {
     id: 'floor_light_concrete',
@@ -315,7 +475,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
   },
 
   // ==========================================
-  // CEILING FINISHES (4 Items)
+  // CEILING FINISHES (5 Items)
   // ==========================================
   {
     id: 'ceil_matte_white',
@@ -342,6 +502,19 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     pricePerUnit: 16.0,
     unit: 'sqm',
     description: 'Soft candlelight cream ceiling reducing contrast glare.',
+  },
+  {
+    id: 'ceil_satin_stretch',
+    name: 'Satin Stretch Ceiling (Natyajnoy)',
+    category: 'ceiling',
+    type: 'solid',
+    color: '#f8fafc',
+    roughness: 0.28,
+    metalness: 0.04,
+    tileSizeMeters: 1.0,
+    pricePerUnit: 22.0,
+    unit: 'sqm',
+    description: 'Sleek satin-sheen PVC stretch ceiling reflecting warm ambient chandelier light.',
   },
   {
     id: 'ceil_acoustic_wood',
@@ -379,12 +552,25 @@ export const DEFAULT_WALL_MATERIAL_ID = 'paint_pure_white';
 export const DEFAULT_FLOOR_MATERIAL_ID = 'floor_natural_oak';
 export const DEFAULT_CEILING_MATERIAL_ID = 'ceil_matte_white';
 
+// Runtime registry synced from Zustand customMaterials (uploaded images + imported CC0 PBR assets)
+let runtimeCustomMaterials: MaterialItem[] = [];
+
+export function syncCustomMaterialsRegistry(items: MaterialItem[]): void {
+  runtimeCustomMaterials = items;
+}
+
+export function getAllMaterials(): MaterialItem[] {
+  return [...runtimeCustomMaterials, ...MATERIALS_CATALOG];
+}
+
 export function getMaterialById(id?: string): MaterialItem {
   if (!id) return MATERIALS_CATALOG[0];
+  const customFound = runtimeCustomMaterials.find((m) => m.id === id);
+  if (customFound) return customFound;
   const found = MATERIALS_CATALOG.find((m) => m.id === id);
   return found || MATERIALS_CATALOG[0];
 }
 
 export function getMaterialsByCategory(category: MaterialCategory): MaterialItem[] {
-  return MATERIALS_CATALOG.filter((m) => m.category === category);
+  return getAllMaterials().filter((m) => m.category === category);
 }

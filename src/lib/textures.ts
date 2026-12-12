@@ -1,8 +1,83 @@
+import { useEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import { MaterialItem, getMaterialById } from '@/data/materials';
+import { useAssetManifest } from '@/lib/assetManifest';
 
-// Cache for base textures keyed by materialId
+// Cache for base procedural CanvasTextures keyed by materialId
 const baseTextureCache = new Map<string, THREE.CanvasTexture>();
+
+// Cache for loaded external/local/dataURL PBR Image textures keyed by `${colorSpace}::${url}`
+const imageTextureCache = new Map<string, Promise<THREE.Texture>>();
+const resolvedImageTextures = new Map<string, THREE.Texture>();
+
+const sharedTextureLoader = new THREE.TextureLoader();
+sharedTextureLoader.setCrossOrigin('anonymous');
+
+/**
+ * Wraps remote CC0 URLs (Poly Haven / AmbientCG) through our allowlisted same-origin CORS proxy
+ * while keeping local `/assets/...` paths and `data:` / `blob:` URLs direct.
+ */
+export function resolveRenderableTextureUrl(url: string): string {
+  if (!url) return url;
+  if (url.startsWith('/') || url.startsWith('data:') || url.startsWith('blob:')) {
+    return url;
+  }
+  if (url.startsWith('https://')) {
+    return `/api/assets/library?proxyUrl=${encodeURIComponent(url)}`;
+  }
+  return url;
+}
+
+function loadImageTexture(url: string, isSRGB: boolean): Promise<THREE.Texture> {
+  const safeUrl = resolveRenderableTextureUrl(url);
+  const key = `${isSRGB ? 'srgb' : 'lin'}::${safeUrl}`;
+
+  if (resolvedImageTextures.has(key)) {
+    return Promise.resolve(resolvedImageTextures.get(key)!);
+  }
+  if (imageTextureCache.has(key)) {
+    return imageTextureCache.get(key)!;
+  }
+
+  const p = new Promise<THREE.Texture>((resolve, reject) => {
+    sharedTextureLoader.load(
+      safeUrl,
+      (tex) => {
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        tex.anisotropy = 8;
+        tex.needsUpdate = true;
+        resolvedImageTextures.set(key, tex);
+        resolve(tex);
+      },
+      undefined,
+      (err) => {
+        imageTextureCache.delete(key);
+        reject(err);
+      }
+    );
+  });
+
+  imageTextureCache.set(key, p);
+  return p;
+}
+
+function cloneWithRepeat(
+  base: THREE.Texture,
+  repeatX: number,
+  repeatY: number,
+  isSRGB: boolean
+): THREE.Texture {
+  const cloned = base.clone();
+  cloned.wrapS = THREE.RepeatWrapping;
+  cloned.wrapT = THREE.RepeatWrapping;
+  cloned.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  cloned.anisotropy = 8;
+  cloned.repeat.set(Math.max(0.1, repeatX), Math.max(0.1, repeatY));
+  cloned.needsUpdate = true;
+  return cloned;
+}
 
 /**
  * Generate a procedural seamless texture canvas for a MaterialItem
@@ -31,7 +106,6 @@ export function generateProceduralCanvas(material: MaterialItem): HTMLCanvasElem
           ctx.fillStyle = secCol;
           ctx.fillRect(i * stripeW, 0, stripeW, size);
         } else {
-          // Fine pinstripe down the center
           ctx.fillStyle = secCol + '44';
           ctx.fillRect(i * stripeW + stripeW / 2 - 1, 0, 2, size);
         }
@@ -44,12 +118,10 @@ export function generateProceduralCanvas(material: MaterialItem): HTMLCanvasElem
       const plankH = size / plankCount;
       for (let i = 0; i < plankCount; i++) {
         const y = i * plankH;
-        // Subtle plank tone variation
         const alpha = ((i % 3) * 0.05).toFixed(2);
         ctx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
         ctx.fillRect(0, y, size, plankH);
 
-        // Woodgrain lines
         ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
         ctx.lineWidth = 1;
         for (let g = 0; g < 6; g++) {
@@ -60,10 +132,8 @@ export function generateProceduralCanvas(material: MaterialItem): HTMLCanvasElem
           ctx.stroke();
         }
 
-        // Dark bevel seam between planks
         ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
         ctx.fillRect(0, y + plankH - 2, size, 2);
-        // Highlight bevel
         ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
         ctx.fillRect(0, y, size, 1);
       }
@@ -81,13 +151,34 @@ export function generateProceduralCanvas(material: MaterialItem): HTMLCanvasElem
           ctx.save();
           ctx.translate(x, y);
           ctx.rotate(Math.PI / 4);
-
-          // Tile body
           ctx.fillStyle = (x / blockW + y / blockH) % 2 === 0 ? baseCol : secCol;
           ctx.fillRect(-blockW / 2, -blockH / 2, blockW, blockH);
           ctx.strokeRect(-blockW / 2, -blockH / 2, blockW, blockH);
-
           ctx.restore();
+        }
+      }
+      break;
+    }
+
+    case 'chevron_wood': {
+      const colW = 64;
+      const rowH = 32;
+      for (let col = 0; col < size / colW + 1; col++) {
+        const x0 = col * colW;
+        const dir = col % 2 === 0 ? 1 : -1;
+        for (let row = -1; row < size / rowH + 2; row++) {
+          const y0 = row * rowH;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x0 + colW, y0 + dir * 22);
+          ctx.lineTo(x0 + colW, y0 + rowH + dir * 22);
+          ctx.lineTo(x0, y0 + rowH);
+          ctx.closePath();
+          ctx.fillStyle = (row + col) % 2 === 0 ? baseCol : secCol;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(60, 35, 15, 0.24)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
         }
       }
       break;
@@ -97,8 +188,6 @@ export function generateProceduralCanvas(material: MaterialItem): HTMLCanvasElem
       const rowCount = 16;
       const rowH = size / rowCount;
       const colW = size / 4;
-
-      // Mortar background
       ctx.fillStyle = secCol;
       ctx.fillRect(0, 0, size, size);
 
@@ -106,11 +195,8 @@ export function generateProceduralCanvas(material: MaterialItem): HTMLCanvasElem
         const y = r * rowH;
         const offsetX = (r % 2) * (colW / 2);
         for (let x = -colW; x < size + colW; x += colW) {
-          // Brick body with 3px mortar margin
           ctx.fillStyle = baseCol;
           ctx.fillRect(x + offsetX + 2, y + 2, colW - 4, rowH - 4);
-
-          // Subtle noise inside brick
           ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
           ctx.fillRect(x + offsetX + 2, y + rowH / 2, colW - 4, rowH / 2 - 4);
         }
@@ -118,12 +204,13 @@ export function generateProceduralCanvas(material: MaterialItem): HTMLCanvasElem
       break;
     }
 
-    case 'marble_tile': {
-      // Soft marble veins using quadratic curves
-      ctx.strokeStyle = secCol + '88';
-      ctx.lineWidth = 2;
+    case 'marble_tile':
+    case 'calacatta_gold': {
+      const isGold = material.pattern === 'calacatta_gold';
       for (let i = 0; i < 6; i++) {
         ctx.beginPath();
+        ctx.strokeStyle = isGold ? 'rgba(196, 158, 72, 0.45)' : secCol + '88';
+        ctx.lineWidth = isGold ? 3 : 2;
         const startX = (i * 90) % size;
         ctx.moveTo(startX, 0);
         ctx.bezierCurveTo(
@@ -136,26 +223,80 @@ export function generateProceduralCanvas(material: MaterialItem): HTMLCanvasElem
         );
         ctx.stroke();
 
-        // Branching vein
         ctx.beginPath();
-        ctx.strokeStyle = secCol + '44';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = isGold ? 'rgba(148, 134, 114, 0.28)' : secCol + '44';
+        ctx.lineWidth = 1.2;
         ctx.moveTo(startX + 40, size * 0.4);
         ctx.lineTo(startX + 120, size * 0.6);
         ctx.stroke();
       }
-
-      // Outer tile perimeter grout border
-      ctx.strokeStyle = 'rgba(100, 116, 139, 0.4)';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.28)';
+      ctx.lineWidth = 3;
       ctx.strokeRect(2, 2, size - 4, size - 4);
+      break;
+    }
+
+    case 'terrazzo': {
+      const chips = ['#8d7b68', '#c8b6a6', '#5c544e', '#d6ccc2', '#b08968', '#3d405b'];
+      let seed = 42;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+      for (let i = 0; i < 240; i++) {
+        const cx = rand() * size;
+        const cy = rand() * size;
+        const r = 4 + rand() * 14;
+        const sides = 3 + Math.floor(rand() * 4);
+        ctx.beginPath();
+        for (let s = 0; s < sides; s++) {
+          const ang = (s / sides) * Math.PI * 2 + rand() * 0.6;
+          const px = cx + Math.cos(ang) * r;
+          const py = cy + Math.sin(ang) * r;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = chips[i % chips.length];
+        ctx.globalAlpha = 0.65;
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.22)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(1.5, 1.5, size - 3, size - 3);
+      break;
+    }
+
+    case 'mosaic_hex': {
+      const r = 24;
+      const dx = r * 1.5;
+      const dy = r * Math.sqrt(3);
+      ctx.fillStyle = secCol;
+      ctx.fillRect(0, 0, size, size);
+      for (let row = -1; row < size / dy + 2; row++) {
+        for (let col = -1; col < size / dx + 2; col++) {
+          const cx = col * dx;
+          const cy = row * dy + (col % 2 === 0 ? 0 : dy / 2);
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const ang = (Math.PI / 3) * i;
+            const px = cx + Math.cos(ang) * (r - 2.2);
+            const py = cy + Math.sin(ang) * (r - 2.2);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fillStyle = (row + col) % 5 === 0 ? '#dbe3ec' : baseCol;
+          ctx.fill();
+        }
+      }
       break;
     }
 
     case 'ceramic_tile': {
       const tileCount = 4;
       const tileW = size / tileCount;
-      // Grout
       ctx.fillStyle = secCol;
       ctx.fillRect(0, 0, size, size);
 
@@ -166,8 +307,6 @@ export function generateProceduralCanvas(material: MaterialItem): HTMLCanvasElem
           const pad = 4;
           ctx.fillStyle = baseCol;
           ctx.fillRect(x + pad, y + pad, tileW - pad * 2, tileW - pad * 2);
-
-          // Highlight top-left
           ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
           ctx.fillRect(x + pad, y + pad, tileW - pad * 2, 2);
           ctx.fillRect(x + pad, y + pad, 2, tileW - pad * 2);
@@ -179,36 +318,90 @@ export function generateProceduralCanvas(material: MaterialItem): HTMLCanvasElem
     case 'acoustic_slats': {
       const slatCount = 12;
       const slatW = size / slatCount;
-      // Dark felt backing
       ctx.fillStyle = secCol;
       ctx.fillRect(0, 0, size, size);
 
-      // Wood slats
       for (let i = 0; i < slatCount; i++) {
         const x = i * slatW;
         const pad = 6;
         ctx.fillStyle = baseCol;
         ctx.fillRect(x + pad, 0, slatW - pad * 2, size);
-
-        // Highlight
         ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
         ctx.fillRect(x + pad, 0, 2, size);
       }
       break;
     }
 
+    case 'geometric_3d': {
+      const step = 64;
+      for (let y = 0; y < size + step; y += step) {
+        for (let x = 0; x < size + step; x += step) {
+          const ox = (Math.floor(y / step) % 2) * (step / 2);
+          const cx = x + ox;
+          const cy = y;
+          // Top facet
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - step / 2);
+          ctx.lineTo(cx + step / 2, cy - step / 4);
+          ctx.lineTo(cx, cy);
+          ctx.lineTo(cx - step / 2, cy - step / 4);
+          ctx.closePath();
+          ctx.fillStyle = baseCol;
+          ctx.fill();
+          // Left facet
+          ctx.beginPath();
+          ctx.moveTo(cx - step / 2, cy - step / 4);
+          ctx.lineTo(cx, cy);
+          ctx.lineTo(cx, cy + step / 2);
+          ctx.lineTo(cx - step / 2, cy + step / 4);
+          ctx.closePath();
+          ctx.fillStyle = secCol + '55';
+          ctx.fill();
+          // Right facet
+          ctx.beginPath();
+          ctx.moveTo(cx + step / 2, cy - step / 4);
+          ctx.lineTo(cx, cy);
+          ctx.lineTo(cx, cy + step / 2);
+          ctx.lineTo(cx + step / 2, cy + step / 4);
+          ctx.closePath();
+          ctx.fillStyle = secCol + '99';
+          ctx.fill();
+        }
+      }
+      break;
+    }
+
+    case 'gold_botanical': {
+      ctx.strokeStyle = secCol;
+      ctx.lineWidth = 2;
+      const step = 128;
+      for (let y = 0; y < size; y += step) {
+        for (let x = 0; x < size; x += step) {
+          const cx = x + step / 2;
+          const cy = y + step * 0.82;
+          for (let f = -3; f <= 3; f++) {
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.quadraticCurveTo(cx + f * 12, cy - 38, cx + f * 18, cy - 86 + Math.abs(f) * 8);
+            ctx.stroke();
+          }
+        }
+      }
+      break;
+    }
+
+    case 'silk_damask':
     case 'damask': {
-      // Botanical floral diamond motif
       ctx.fillStyle = secCol + '55';
       const step = 64;
       for (let y = 0; y < size; y += step) {
         for (let x = 0; x < size; x += step) {
           ctx.beginPath();
-          ctx.arc(x + step / 2, y + step / 2, 14, 0, Math.PI * 2);
+          ctx.arc(x + step / 2, y + step / 2, 16, 0, Math.PI * 2);
           ctx.fill();
 
           ctx.beginPath();
-          ctx.arc(x + step / 2, y + step / 2, 8, 0, Math.PI * 2);
+          ctx.arc(x + step / 2, y + step / 2, 9, 0, Math.PI * 2);
           ctx.fillStyle = baseCol;
           ctx.fill();
           ctx.fillStyle = secCol + '55';
@@ -219,7 +412,6 @@ export function generateProceduralCanvas(material: MaterialItem): HTMLCanvasElem
 
     case 'plaster':
     default: {
-      // Fine organic noise
       const imgData = ctx.getImageData(0, 0, size, size);
       const data = imgData.data;
       for (let i = 0; i < data.length; i += 4) {
@@ -250,6 +442,7 @@ export function getBaseTexture(materialId: string): THREE.CanvasTexture {
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
   texture.needsUpdate = true;
 
   baseTextureCache.set(materialId, texture);
@@ -272,10 +465,104 @@ export function getScaledTexture(
   const cloned = base.clone();
   cloned.wrapS = THREE.RepeatWrapping;
   cloned.wrapT = THREE.RepeatWrapping;
+  cloned.anisotropy = 8;
   cloned.repeat.set(
     Math.max(0.1, widthMeters / tileSize),
     Math.max(0.1, heightMeters / tileSize)
   );
   cloned.needsUpdate = true;
   return cloned;
+}
+
+export interface ResolvedPbrMaps {
+  map: THREE.Texture | null;
+  normalMap: THREE.Texture | null;
+  roughnessMap: THREE.Texture | null;
+  isRealPbr: boolean;
+}
+
+/**
+ * React hook that resolves real multi-map PBR textures (from custom uploads,
+ * CC0 Poly Haven / AmbientCG, or local public/assets/manifest.json) with crisp
+ * world-space tiling, seamlessly falling back to our procedural CanvasTextures.
+ */
+export function usePbrMaterialMaps(
+  material: MaterialItem,
+  widthMeters: number,
+  heightMeters: number
+): ResolvedPbrMaps {
+  const manifest = useAssetManifest();
+  const manifestEntry = manifest.textures[material.id];
+
+  const diffuseUrl = material.diffuseUrl || manifestEntry?.diffuseUrl;
+  const normalUrl = material.normalUrl || manifestEntry?.normalUrl;
+  const roughnessUrl = material.roughnessUrl || manifestEntry?.roughnessUrl;
+
+  const tileSize = Math.max(0.2, material.tileSizeMeters || 1.0);
+  const repeatX = Math.max(0.1, widthMeters / tileSize);
+  const repeatY = Math.max(0.1, heightMeters / tileSize);
+
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    diff: THREE.Texture | null;
+    norm: THREE.Texture | null;
+    rough: THREE.Texture | null;
+  }>({ key: '', diff: null, norm: null, rough: null });
+
+  const loadKey = diffuseUrl ? `${diffuseUrl}|${normalUrl || ''}|${roughnessUrl || ''}` : '';
+
+  useEffect(() => {
+    if (!diffuseUrl) return;
+
+    let cancelled = false;
+    Promise.all([
+      loadImageTexture(diffuseUrl, true).catch(() => null),
+      normalUrl ? loadImageTexture(normalUrl, false).catch(() => null) : Promise.resolve(null),
+      roughnessUrl ? loadImageTexture(roughnessUrl, false).catch(() => null) : Promise.resolve(null),
+    ]).then(([diff, norm, rough]) => {
+      if (cancelled) return;
+      setLoaded({ key: loadKey, diff, norm, rough });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [diffuseUrl, normalUrl, roughnessUrl, loadKey]);
+
+  const result = useMemo<ResolvedPbrMaps>(() => {
+    if (diffuseUrl && loaded.key === loadKey && loaded.diff) {
+      return {
+        map: cloneWithRepeat(loaded.diff, repeatX, repeatY, true),
+        normalMap: loaded.norm ? cloneWithRepeat(loaded.norm, repeatX, repeatY, false) : null,
+        roughnessMap: loaded.rough ? cloneWithRepeat(loaded.rough, repeatX, repeatY, false) : null,
+        isRealPbr: true,
+      };
+    }
+
+    if (material.type === 'procedural') {
+      return {
+        map: getScaledTexture(material.id, widthMeters, heightMeters),
+        normalMap: null,
+        roughnessMap: null,
+        isRealPbr: false,
+      };
+    }
+
+    return {
+      map: null,
+      normalMap: null,
+      roughnessMap: null,
+      isRealPbr: false,
+    };
+  }, [diffuseUrl, loaded, loadKey, repeatX, repeatY, material.type, material.id, widthMeters, heightMeters]);
+
+  useEffect(() => {
+    return () => {
+      result.map?.dispose();
+      result.normalMap?.dispose();
+      result.roughnessMap?.dispose();
+    };
+  }, [result]);
+
+  return result;
 }

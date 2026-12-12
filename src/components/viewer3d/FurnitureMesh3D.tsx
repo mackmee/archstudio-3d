@@ -7,7 +7,27 @@ import { useGLTF } from '@react-three/drei';
 import { PlacedFurniture } from '@/types/floorplan';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { getFurnitureCatalogItem } from '@/data/furniture';
+import { useAssetManifest } from '@/lib/assetManifest';
+import { resolveRenderableTextureUrl } from '@/lib/textures';
 import { ProceduralFurnitureModel } from './ProceduralFurnitureModels';
+
+interface GlbBoundaryProps {
+  fallback: React.ReactNode;
+  children: React.ReactNode;
+}
+class GlbErrorBoundary extends React.Component<GlbBoundaryProps, { hasError: boolean }> {
+  constructor(props: GlbBoundaryProps) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
 
 interface FurnitureMesh3DProps {
   item: PlacedFurniture;
@@ -26,7 +46,10 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
     setIsDraggingFurniture3D,
     interactionMode3D,
     walls,
+    ceilingHeight,
   } = useFloorplanStore();
+
+  const manifest = useAssetManifest();
 
   const isSelected =
     selected3DTarget?.type === 'furniture' && selected3DTarget.id === item.id;
@@ -54,6 +77,20 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
     () => getFurnitureCatalogItem(item.catalogId),
     [item.catalogId]
   );
+
+  // Stage 16: Ceiling-mounted lights snap cleanly to ceilingHeight; wall items use defaultElevation if y === 0
+  const effectiveMountY =
+    catalogItem.mountType === 'ceiling'
+      ? ceilingHeight
+      : catalogItem.mountType === 'wall' && item.position[1] === 0
+      ? catalogItem.defaultElevation ?? 1.45
+      : item.position[1];
+
+  const resolvedGlbUrl = useMemo(() => {
+    const raw = item.customGlbUrl || manifest.models[item.catalogId]?.modelUrl;
+    if (!raw) return null;
+    return resolveRenderableTextureUrl(raw);
+  }, [item.customGlbUrl, item.catalogId, manifest.models]);
 
   // Compute outer bounding box from walls to keep furniture comfortably inside floor bounds
   const outerBounds = useMemo(() => {
@@ -230,7 +267,7 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
     e.stopPropagation();
     setSelected3DTarget({ type: 'furniture', id: item.id });
 
-    dragPlaneRef.current.set(new THREE.Vector3(0, 1, 0), -item.position[1]);
+    dragPlaneRef.current.set(new THREE.Vector3(0, 1, 0), -effectiveMountY);
     const hit = e.ray.intersectPlane(dragPlaneRef.current, hitPointRef.current);
     if (hit) {
       grabOffsetRef.current = {
@@ -252,7 +289,7 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
 
     setSelected3DTarget({ type: 'furniture', id: item.id });
 
-    dragPlaneRef.current.set(new THREE.Vector3(0, 1, 0), -item.position[1]);
+    dragPlaneRef.current.set(new THREE.Vector3(0, 1, 0), -effectiveMountY);
     const hit = e.ray.intersectPlane(dragPlaneRef.current, hitPointRef.current);
     const startDist = hit
       ? Math.max(0.2, Math.hypot(hit.x - item.position[0], hit.z - item.position[2]))
@@ -273,7 +310,7 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
 
   return (
     <group
-      position={item.position}
+      position={[item.position[0], effectiveMountY, item.position[2]]}
       rotation={[0, item.rotationY, 0]}
       scale={[item.scale, item.scale, item.scale]}
     >
@@ -299,10 +336,23 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
           setSelected3DTarget({ type: 'furniture', id: item.id });
         }}
       >
-        {item.customGlbUrl ? (
-          <Suspense fallback={<DefaultFallbackBox dimensions={catalogItem.dimensions} />}>
-            <CustomGlbModel url={item.customGlbUrl} />
-          </Suspense>
+        {resolvedGlbUrl ? (
+          <GlbErrorBoundary
+            fallback={
+              <ProceduralFurnitureModel
+                modelType={catalogItem.modelType}
+                color={item.color || catalogItem.defaultColor}
+              />
+            }
+          >
+            <Suspense fallback={<DefaultFallbackBox dimensions={catalogItem.dimensions} />}>
+              <CustomGlbModel
+                url={resolvedGlbUrl}
+                targetDimensions={catalogItem.dimensions}
+                mountType={catalogItem.mountType}
+              />
+            </Suspense>
+          </GlbErrorBoundary>
         ) : (
           <ProceduralFurnitureModel
             modelType={catalogItem.modelType}
@@ -376,22 +426,42 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
 // -------------------------------------------------------------
 interface CustomGlbProps {
   url: string;
+  targetDimensions: { width: number; height: number; depth: number };
+  mountType?: 'floor' | 'ceiling' | 'wall';
 }
 
-const CustomGlbModel: React.FC<CustomGlbProps> = ({ url }) => {
+const CustomGlbModel: React.FC<CustomGlbProps> = ({ url, targetDimensions, mountType }) => {
   const { scene } = useGLTF(url);
   const clonedScene = useMemo(() => {
     const clone = scene.clone();
     const bbox = new THREE.Box3().setFromObject(clone);
     const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
     bbox.getSize(size);
-    const maxDim = Math.max(size.x, size.y, size.z);
-    if (maxDim > 3.0) {
-      const scale = 2.0 / maxDim;
+    bbox.getCenter(center);
+
+    // Center X and Z cleanly
+    clone.position.x -= center.x;
+    clone.position.z -= center.z;
+
+    const maxDim = Math.max(size.x, size.y, size.z, 0.01);
+    const targetMax = Math.max(
+      targetDimensions.width,
+      targetDimensions.height,
+      targetDimensions.depth,
+      0.8
+    );
+    if (maxDim > targetMax * 1.45 || maxDim < targetMax * 0.35) {
+      const scale = targetMax / maxDim;
       clone.scale.set(scale, scale, scale);
     }
+
     const updatedBbox = new THREE.Box3().setFromObject(clone);
-    clone.position.y -= updatedBbox.min.y;
+    if (mountType === 'ceiling') {
+      clone.position.y -= updatedBbox.max.y;
+    } else {
+      clone.position.y -= updatedBbox.min.y;
+    }
 
     clone.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
@@ -401,7 +471,7 @@ const CustomGlbModel: React.FC<CustomGlbProps> = ({ url }) => {
     });
 
     return clone;
-  }, [scene]);
+  }, [scene, targetDimensions, mountType]);
 
   return <primitive object={clonedScene} />;
 };

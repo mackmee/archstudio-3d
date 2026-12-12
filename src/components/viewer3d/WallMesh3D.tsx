@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useMemo, useState, useRef } from 'react';
+import React, { useMemo, useState, useRef, useEffect } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Wall, Opening } from '@/types/floorplan';
 import { distance } from '@/lib/geometry';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { getMaterialById, DEFAULT_WALL_MATERIAL_ID } from '@/data/materials';
-import { getScaledTexture } from '@/lib/textures';
+import { usePbrMaterialMaps } from '@/lib/textures';
 
 interface WallMesh3DProps {
   wall: Wall;
@@ -39,6 +39,7 @@ export const WallMesh3D: React.FC<WallMesh3DProps> = ({
     setSelectedId,
     view3dSettings,
     rooms,
+    customMaterials,
   } = useFloorplanStore();
 
   const isWallSelected = selected3DTarget?.type === 'wall' && selected3DTarget.id === wall.id;
@@ -134,11 +135,13 @@ export const WallMesh3D: React.FC<WallMesh3DProps> = ({
   // Materials definition for Side A (+Z / materialLeftId) and Side B (-Z / materialRightId)
   const matA = useMemo(
     () => getMaterialById(wall.materialLeftId || DEFAULT_WALL_MATERIAL_ID),
-    [wall.materialLeftId]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [wall.materialLeftId, customMaterials]
   );
   const matB = useMemo(
     () => getMaterialById(wall.materialRightId || DEFAULT_WALL_MATERIAL_ID),
-    [wall.materialRightId]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [wall.materialRightId, customMaterials]
   );
 
   // Partition wall around openings
@@ -341,6 +344,10 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
   onFacePointerOut,
   onFaceClick,
 }) => {
+  // Real PBR / Procedural texture maps for Face A and Face B
+  const pbrA = usePbrMaterialMaps(matA, box.width, box.height);
+  const pbrB = usePbrMaterialMaps(matB, box.width, box.height);
+
   // Construct 6-material array:
   // 0: +X, 1: -X, 2: +Y (top), 3: -Y (bottom), 4: +Z (Side A / Left), 5: -Z (Side B / Right)
   const materials = useMemo(() => {
@@ -374,11 +381,12 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
     });
 
     // Face A (+Z / Left)
-    const texA = getScaledTexture(matA.id, box.width, box.height);
     const sideAMat = new THREE.MeshStandardMaterial({
-      map: matA.type === 'procedural' ? texA : null,
-      color: matA.color,
-      roughness: matA.roughness,
+      map: pbrA.map,
+      normalMap: pbrA.normalMap,
+      roughnessMap: pbrA.roughnessMap,
+      color: pbrA.isRealPbr ? '#ffffff' : matA.color,
+      roughness: pbrA.roughnessMap ? 1.0 : matA.roughness,
       metalness: matA.metalness,
       emissive: emissiveA,
       emissiveIntensity: emissiveIntA,
@@ -388,11 +396,12 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
     });
 
     // Face B (-Z / Right)
-    const texB = getScaledTexture(matB.id, box.width, box.height);
     const sideBMat = new THREE.MeshStandardMaterial({
-      map: matB.type === 'procedural' ? texB : null,
-      color: matB.color,
-      roughness: matB.roughness,
+      map: pbrB.map,
+      normalMap: pbrB.normalMap,
+      roughnessMap: pbrB.roughnessMap,
+      color: pbrB.isRealPbr ? '#ffffff' : matB.color,
+      roughness: pbrB.roughnessMap ? 1.0 : matB.roughness,
       metalness: matB.metalness,
       emissive: emissiveB,
       emissiveIntensity: emissiveIntB,
@@ -403,8 +412,8 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
 
     return [edgeMat, edgeMat, edgeMat, edgeMat, sideAMat, sideBMat];
   }, [
-    box.width,
-    box.height,
+    pbrA,
+    pbrB,
     matA,
     matB,
     isSelected,
@@ -412,6 +421,14 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
     hoveredSide,
     opacity,
   ]);
+
+  useEffect(() => {
+    return () => {
+      materials[0]?.dispose();
+      materials[4]?.dispose();
+      materials[5]?.dispose();
+    };
+  }, [materials]);
 
   // Baseboard trim dimensions & anti-z-fighting offset
   // Tiny 2.5mm offset away from wall surfaces to guarantee zero WebGL z-fighting

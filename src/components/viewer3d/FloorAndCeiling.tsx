@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Wall, Room } from '@/types/floorplan';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { getMaterialById } from '@/data/materials';
-import { getScaledTexture } from '@/lib/textures';
+import { usePbrMaterialMaps } from '@/lib/textures';
 import { RoomLabelSprite } from './RoomLabelSprite';
 
 interface FloorAndCeilingProps {
@@ -33,6 +33,7 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
     selected3DTarget,
     setSelected3DTarget,
     view3dSettings,
+    customMaterials,
   } = useFloorplanStore();
 
   const isFloorSelected = selected3DTarget?.type === 'floor';
@@ -70,19 +71,21 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
     return { minX, maxX, minZ, maxZ, centerX, centerZ, width, depth };
   }, [walls]);
 
-  // Floor Material with world-space tiling
-  const floorMat = useMemo(() => getMaterialById(floorMaterialId), [floorMaterialId]);
-  const floorTexture = useMemo(
-    () => getScaledTexture(floorMat.id, bounds.width, bounds.depth),
-    [floorMat.id, bounds.width, bounds.depth]
+  // Floor Material with real PBR / procedural world-space tiling
+  const floorMat = useMemo(
+    () => getMaterialById(floorMaterialId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [floorMaterialId, customMaterials]
   );
+  const floorPbr = usePbrMaterialMaps(floorMat, bounds.width, bounds.depth);
 
-  // Ceiling Material with world-space tiling
-  const ceilMat = useMemo(() => getMaterialById(ceilingMaterialId), [ceilingMaterialId]);
-  const ceilTexture = useMemo(
-    () => getScaledTexture(ceilMat.id, bounds.width, bounds.depth),
-    [ceilMat.id, bounds.width, bounds.depth]
+  // Ceiling Material with real PBR / procedural world-space tiling
+  const ceilMat = useMemo(
+    () => getMaterialById(ceilingMaterialId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ceilingMaterialId, customMaterials]
   );
+  const ceilPbr = usePbrMaterialMaps(ceilMat, bounds.width, bounds.depth);
 
   return (
     <group>
@@ -111,9 +114,11 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
       >
         <boxGeometry args={[bounds.width, 0.15, bounds.depth]} />
         <meshStandardMaterial
-          map={floorMat.type === 'procedural' ? floorTexture : null}
-          color={floorMat.color}
-          roughness={floorMat.roughness}
+          map={floorPbr.map}
+          normalMap={floorPbr.normalMap}
+          roughnessMap={floorPbr.roughnessMap}
+          color={floorPbr.isRealPbr ? '#ffffff' : floorMat.color}
+          roughness={floorPbr.roughnessMap ? 1.0 : floorMat.roughness}
           metalness={floorMat.metalness}
           emissive={isFloorSelected ? new THREE.Color('#0284c7') : new THREE.Color(0)}
           emissiveIntensity={isFloorSelected ? 0.3 : 0}
@@ -133,9 +138,11 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
         >
           <boxGeometry args={[bounds.width, 0.1, bounds.depth]} />
           <meshStandardMaterial
-            map={ceilMat.type === 'procedural' ? ceilTexture : null}
-            color={ceilMat.color}
-            roughness={ceilMat.roughness}
+            map={ceilPbr.map}
+            normalMap={ceilPbr.normalMap}
+            roughnessMap={ceilPbr.roughnessMap}
+            color={ceilPbr.isRealPbr ? '#ffffff' : ceilMat.color}
+            roughness={ceilPbr.roughnessMap ? 1.0 : ceilMat.roughness}
             metalness={ceilMat.metalness}
             emissive={isCeilingSelected ? new THREE.Color('#0284c7') : new THREE.Color(0)}
             emissiveIntensity={isCeilingSelected ? 0.3 : 0}

@@ -4,6 +4,7 @@ import React from 'react';
 import { RoundedBox } from '@react-three/drei';
 import { ProceduralModelType } from '@/data/furniture';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
+import { ExtendedFurnitureModel } from './ExtendedFurnitureModels';
 
 interface ModelProps {
   modelType: ProceduralModelType;
@@ -51,6 +52,40 @@ export const ProceduralFurnitureModel: React.FC<ModelProps> = ({ modelType, colo
       return <PottedPlant color={primaryColor} />;
     case 'wall_art':
       return <FramedWallArt color={primaryColor} />;
+    case 'vanity_sink':
+    case 'shower_cabin':
+    case 'washing_machine':
+    case 'towel_warmer':
+    case 'chandelier_ring':
+    case 'chandelier_crystal':
+    case 'pendant_kitchen':
+    case 'ceiling_spot':
+    case 'wall_sconce':
+    case 'kitchen_set':
+    case 'fridge':
+    case 'stove_hood':
+    case 'kitchen_sink':
+    case 'dining_large':
+    case 'bar_stool':
+    case 'sofa_l':
+    case 'bookshelf':
+    case 'fireplace_modern':
+    case 'carpet_modern':
+    case 'accent_pouf':
+    case 'bed_single':
+    case 'wardrobe_sliding':
+    case 'dresser_mirror':
+    case 'curtain_double':
+    case 'olive_tree':
+    case 'wall_mirror_round':
+    case 'entry_console':
+      return (
+        <ExtendedFurnitureModel
+          modelType={modelType}
+          color={primaryColor}
+          isWarmGlowActive={isWarmGlowActive}
+        />
+      );
     default:
       return (
         <mesh position={[0, 0.4, 0]} castShadow receiveShadow>

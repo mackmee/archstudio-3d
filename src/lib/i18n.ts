@@ -359,6 +359,18 @@ export const translations = {
     homeownerColUnitPrice: '1 birligi narxi',
     homeownerColTotal: 'Jami summa',
 
+    // Stage 15: Clean 3-Tab DesignSidebar & Separate Color Harmonies Tab
+    tabStylesAndColors: 'Uslub & Ranglar',
+    subTabColorPalettes: 'Ranglar to‘plami',
+    subTabDesignStyles: 'Tayyor uslublar',
+    surfaceWallShort: 'Devor',
+    surfaceFloorShort: 'Pol',
+    surfaceCeilingShort: 'Shift',
+    applyThisRoomShort: 'Shu xonaga',
+    applyAllShort: 'Barchasiga',
+    selectSurfaceSlimHint: 'Alohida devor yoki polni tanlash uchun 3D sahnada bosing',
+    selectFurnitureSlimHint: 'Siljitish yoki rangini o‘zgartirish uchun 3D jihozni bosing',
+
     // 3D Design Sidebar
     tabMaterials: 'Materiallar',
     tabFurniture: 'Mebel & Jihoz',
@@ -922,6 +934,18 @@ export const translations = {
     homeownerColQty: 'Нужное кол-во',
     homeownerColUnitPrice: 'Цена за ед.',
     homeownerColTotal: 'Сумма',
+
+    // Stage 15: Clean 3-Tab DesignSidebar & Separate Color Harmonies Tab
+    tabStylesAndColors: 'Стили и Цвета',
+    subTabColorPalettes: 'Цветовые палитры',
+    subTabDesignStyles: 'Готовые стили',
+    surfaceWallShort: 'Стены',
+    surfaceFloorShort: 'Пол',
+    surfaceCeilingShort: 'Потолок',
+    applyThisRoomShort: 'В комнату',
+    applyAllShort: 'Ко всем',
+    selectSurfaceSlimHint: 'Нажмите на стену или пол в 3D для точечного выбора',
+    selectFurnitureSlimHint: 'Нажмите на предмет мебели в 3D для настройки',
 
     // 3D Design Sidebar
     tabMaterials: 'Материалы',

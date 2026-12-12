@@ -1,4 +1,8 @@
+import { CABINETS_CATALOG, CabinetConfig } from './cabinetsCatalog';
+
 export type FurnitureCategory =
+  | 'stenkalar'
+  | 'shkaflar'
   | 'living'
   | 'bedroom'
   | 'kitchen'
@@ -64,6 +68,9 @@ export type ProceduralModelType =
 export interface FurnitureCatalogItem {
   id: string;
   name: string;
+  nameUz?: string;
+  nameRu?: string;
+  brand?: string;
   category: FurnitureCategory;
   mountType?: FurnitureMountType;
   defaultElevation?: number; // For wall-mounted items (meters above floor)
@@ -72,10 +79,14 @@ export interface FurnitureCatalogItem {
     height: number; // along Y (meters)
     depth: number;  // along Z (meters)
   };
+  dimensionsLabel?: string;
   price: number; // in USD
+  priceUzs?: number;
   defaultColor: string; // hex
   modelType: ProceduralModelType;
+  thumbnailUrl?: string;
   description: string;
+  cabinetConfig?: CabinetConfig;
 }
 
 export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
@@ -579,6 +590,8 @@ export const FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     modelType: 'entry_console',
     description: 'Slim entryway oak console with ceramic vase, wall hooks, and lower shoe rack.',
   },
+  // Stage 19: 26 Real Uzbekistan Shkaflar + 26 Real Uzbekistan Stenkalar
+  ...CABINETS_CATALOG,
 ];
 
 // Keep 100% backward compatibility with all earlier saved project IDs

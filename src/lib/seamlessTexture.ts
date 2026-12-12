@@ -330,3 +330,57 @@ export function buildEmbossedBumpCanvas(
   ctx.putImageData(imgData, 0, 0);
   return canvas;
 }
+
+/**
+ * Stage 19: Generates a crisp vertical-ribbed PBR height/bump canvas for AGT Turkey
+ * fluted wall panels so sunlight and 3000K indoor cove lighting cast realistic shadows
+ * inside every vertical slat groove.
+ */
+export function buildFlutedSlatBumpCanvas(
+  source: HTMLImageElement | HTMLCanvasElement,
+  ribCount = 16,
+  size = 512
+): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return canvas;
+
+  ctx.drawImage(source, 0, 0, size, size);
+  const imgData = ctx.getImageData(0, 0, size, size);
+  const d = imgData.data;
+
+  // Blend real photo luminance grooves with crisp procedural vertical flute profile
+  const hasRibs = ribCount > 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const photoRelief = Math.min(255, Math.max(0, 128 + (lum - 128) * 1.9));
+
+      let finalHeight = photoRelief;
+      if (hasRibs) {
+        const phase = ((x / size) * ribCount) % 1;
+        // Raised flat-topped slat (0.15..0.85) with sharp recessed groove near 0 & 1
+        const slatProfile =
+          phase < 0.14 || phase > 0.86
+            ? 28
+            : phase < 0.22
+            ? 28 + ((phase - 0.14) / 0.08) * 212
+            : phase > 0.78
+            ? 28 + ((0.86 - phase) / 0.08) * 212
+            : 240;
+        finalHeight = Math.round(photoRelief * 0.42 + slatProfile * 0.58);
+      }
+
+      d[i] = finalHeight;
+      d[i + 1] = finalHeight;
+      d[i + 2] = finalHeight;
+      d[i + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  return canvas;
+}

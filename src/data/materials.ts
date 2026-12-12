@@ -1,7 +1,8 @@
 import { PINTEREST_WALLPAPERS } from './pinterestWallpapers';
 import { FLOORING_CATALOG } from './flooringCatalog';
+import { WALL_PANELS_CATALOG } from './wallPanelsCatalog';
 
-export type MaterialCategory = 'wallpaper' | 'paint' | 'flooring' | 'ceiling';
+export type MaterialCategory = 'wallpaper' | 'paint' | 'wallpanel' | 'flooring' | 'ceiling';
 
 export type FlooringCategory =
   | 'kafel'
@@ -75,6 +76,14 @@ export interface MaterialItem {
   waterproof?: boolean;
   layoutPattern?: 'straight' | 'herringbone' | 'tile' | 'roll';
   brand?: string;
+  // Stage 19: AGT Turkey & Frente 3D Fluted Wall Panels Metadata
+  nameUz?: string;
+  nameRu?: string;
+  priceUzsPerPanel?: number;
+  panelAreaSqm?: number;
+  panelWidthMm?: number;
+  panelHeightMm?: number;
+  ribCount?: number;
 }
 
 export const MATERIALS_CATALOG: MaterialItem[] = [
@@ -1112,6 +1121,10 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     unit: 'sqm',
     description: 'Industrial architectural ceiling with authentic wood grain form marks.',
   },
+  // ==========================================
+  // STAGE 19: AGT TURKEY & FRENTE 3D FLUTED WALL PANELS
+  // ==========================================
+  ...WALL_PANELS_CATALOG,
 ];
 
 export const DEFAULT_WALL_MATERIAL_ID = 'paint_pure_white';

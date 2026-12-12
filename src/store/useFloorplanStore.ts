@@ -42,6 +42,7 @@ import {
   syncCustomMaterialsRegistry,
 } from '@/data/materials';
 import { DoorHandleFinish } from '@/data/doorsCatalog';
+import { WindowFrameColor, getWindowById } from '@/data/windowsCatalog';
 import {
   COLOR_PALETTES,
   getDesignStyleById,
@@ -151,6 +152,13 @@ interface FloorplanStore extends ProjectState {
   applyDoorModelToAllInteriorDoors: (doorModelId: string) => number;
   setDoorHandleFinish: (openingId: string, finish: DoorHandleFinish) => void;
   applyDoorHandleFinishToAll: (finish: DoorHandleFinish) => void;
+  // Stage 19: Interactive 3D IMZO Window Catalog Actions
+  openWindows: Record<string, boolean>;
+  toggleWindowOpen: (openingId: string) => void;
+  setWindowModel: (openingId: string, windowModelId: string) => void;
+  applyWindowModelToAll: (windowModelId: string) => number;
+  setWindowFrameColor: (openingId: string, frameColor: WindowFrameColor) => void;
+  applyWindowFrameColorToAll: (frameColor: WindowFrameColor) => void;
   setSelected3DTarget: (target: Selected3DTarget | null) => void;
   applyMaterialToRoom: (roomId: string, materialId: string) => number;
 
@@ -515,6 +523,7 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
       backdropMode: 'light_studio',
     },
     openDoors: {},
+    openWindows: {},
     activeStyleId: 'warm_minimalism',
     activePaletteId: 'warm_minimal',
     selected3DTarget: null,
@@ -802,6 +811,13 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
           },
         };
       }),
+    toggleWindowOpen: (openingId) =>
+      set((s) => ({
+        openWindows: {
+          ...s.openWindows,
+          [openingId]: !s.openWindows[openingId],
+        },
+      })),
     setSelected3DTarget: (target) => set({ selected3DTarget: target }),
 
     applyMaterialToRoom: (roomId, materialId) => {
@@ -971,6 +987,61 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
       set((state) => ({
         openings: state.openings.map((o) =>
           o.type === 'door' ? { ...o, handleFinish: finish } : o
+        ),
+      }));
+    },
+
+    // Stage 19: Interactive 3D IMZO Window Catalog Actions
+    setWindowModel: (openingId, windowModelId) => {
+      pushHistory();
+      const model = getWindowById(windowModelId);
+      set((state) => ({
+        openings: state.openings.map((o) =>
+          o.id === openingId && o.type === 'window'
+            ? {
+                ...o,
+                windowModelId,
+                frameColor: model.defaultFrameColor,
+                openStyle: model.openStyle,
+              }
+            : o
+        ),
+      }));
+    },
+
+    applyWindowModelToAll: (windowModelId) => {
+      pushHistory();
+      const model = getWindowById(windowModelId);
+      let count = 0;
+      set((state) => ({
+        openings: state.openings.map((o) => {
+          if (o.type !== 'window') return o;
+          count++;
+          return {
+            ...o,
+            windowModelId,
+            frameColor: model.defaultFrameColor,
+            openStyle: model.openStyle,
+          };
+        }),
+      }));
+      return count;
+    },
+
+    setWindowFrameColor: (openingId, frameColor) => {
+      pushHistory();
+      set((state) => ({
+        openings: state.openings.map((o) =>
+          o.id === openingId && o.type === 'window' ? { ...o, frameColor } : o
+        ),
+      }));
+    },
+
+    applyWindowFrameColorToAll: (frameColor) => {
+      pushHistory();
+      set((state) => ({
+        openings: state.openings.map((o) =>
+          o.type === 'window' ? { ...o, frameColor } : o
         ),
       }));
     },

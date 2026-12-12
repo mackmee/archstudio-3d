@@ -27,6 +27,10 @@ export interface Opening {
   doorModelId?: string;
   handleFinish?: 'black' | 'gold' | 'chrome';
   isOpen3D?: boolean;
+  // Stage 19: Parametric 3D Interactive IMZO Windows (40 Models)
+  windowModelId?: string;
+  frameColor?: 'white' | 'wood_oak' | 'black' | 'grey' | 'bronze';
+  openStyle?: 'swing' | 'tilt' | 'slide';
 }
 
 export interface Room {
@@ -52,6 +56,9 @@ export interface PlacedFurniture {
   color?: string; // custom tint or fabric color
   customGlbUrl?: string; // object URL for user uploaded .glb / .gltf
   price: number; // USD
+  // Stage 19: Interactive modular cabinet/stenka controls
+  doorsOpen3D?: boolean;
+  ledOn3D?: boolean;
 }
 
 export interface BackgroundImage {
@@ -126,8 +133,8 @@ export interface View3DSettings {
 }
 
 export interface Selected3DTarget {
-  type: 'wall' | 'floor' | 'ceiling' | 'furniture' | 'door';
-  id?: string; // wallId, furnitureId, or door openingId
+  type: 'wall' | 'floor' | 'ceiling' | 'furniture' | 'door' | 'window';
+  id?: string; // wallId, furnitureId, door openingId, or window openingId
   side?: 'left' | 'right' | 'both';
   roomId?: string; // Stage 17: selected room ID when clicking an independent 3D room floor
 }

@@ -10,6 +10,7 @@ import { getMaterialById, DEFAULT_WALL_MATERIAL_ID } from '@/data/materials';
 import { usePbrMaterialMaps } from '@/lib/textures';
 import { resolveWallSides } from '@/lib/wallSideResolver';
 import { DoorMesh3D } from './DoorMesh3D';
+import { WindowMesh3D } from './WindowMesh3D';
 
 interface WallMesh3DProps {
   wall: Wall;
@@ -302,7 +303,8 @@ export const WallMesh3D: React.FC<WallMesh3DProps> = ({
                 cameraMode={view3dSettings.cameraMode}
               />
             ) : (
-              <Window3D
+              <WindowMesh3D
+                opening={op}
                 x={op.uCenter}
                 sillHeight={op.sillHeight}
                 width={op.effWidth}
@@ -608,116 +610,6 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
           />
         </mesh>
       )}
-    </group>
-  );
-};
-
-// -------------------------------------------------------------
-// 3D Architectural Window Component with Casings & Reflective Glass
-// -------------------------------------------------------------
-interface Window3DProps {
-  x: number;
-  sillHeight: number;
-  width: number;
-  height: number;
-  wallThickness: number;
-  opacity?: number;
-}
-
-const Window3D: React.FC<Window3DProps> = ({
-  x,
-  sillHeight,
-  width,
-  height,
-  wallThickness,
-  opacity = 1.0,
-}) => {
-  const frameThickness = 0.04;
-  const frameDepth = wallThickness + 0.01;
-  const glassW = width - frameThickness * 2;
-  const glassH = height - frameThickness * 2;
-  const centerY = sillHeight + height / 2;
-
-  // Window casing with anti-z-fighting offset
-  const casingW = 0.05;
-  const casingThick = 0.012;
-  const casingZ = wallThickness / 2 + 0.0025;
-
-  return (
-    <group position={[x, centerY, 0]}>
-      {/* Outer Window Frame */}
-      <mesh position={[-width / 2 + frameThickness / 2, 0, 0]} castShadow receiveShadow>
-        <boxGeometry args={[frameThickness, height, frameDepth]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.4} transparent={opacity < 0.98} opacity={opacity} />
-      </mesh>
-
-      <mesh position={[width / 2 - frameThickness / 2, 0, 0]} castShadow receiveShadow>
-        <boxGeometry args={[frameThickness, height, frameDepth]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.4} transparent={opacity < 0.98} opacity={opacity} />
-      </mesh>
-
-      <mesh position={[0, height / 2 - frameThickness / 2, 0]} castShadow receiveShadow>
-        <boxGeometry args={[width, frameThickness, frameDepth]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.4} transparent={opacity < 0.98} opacity={opacity} />
-      </mesh>
-
-      {/* Extended Window Sill */}
-      <mesh position={[0, -height / 2 + frameThickness / 2, 0]} castShadow receiveShadow>
-        <boxGeometry args={[width + 0.06, frameThickness, frameDepth + 0.04]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.4} transparent={opacity < 0.98} opacity={opacity} />
-      </mesh>
-
-      {/* Side A Window Casing (Nalichnik +Z) */}
-      <group position={[0, 0, casingZ]}>
-        <mesh position={[-width / 2 - casingW / 2 + 0.005, 0, casingThick / 2]}>
-          <boxGeometry args={[casingW, height, casingThick]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.4} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-        <mesh position={[width / 2 + casingW / 2 - 0.005, 0, casingThick / 2]}>
-          <boxGeometry args={[casingW, height, casingThick]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.4} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-        <mesh position={[0, height / 2 + casingW / 2 - 0.005, casingThick / 2]}>
-          <boxGeometry args={[width + casingW * 2 - 0.01, casingW, casingThick]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.4} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-      </group>
-
-      {/* Side B Window Casing (Nalichnik -Z) */}
-      <group position={[0, 0, -casingZ]}>
-        <mesh position={[-width / 2 - casingW / 2 + 0.005, 0, -casingThick / 2]}>
-          <boxGeometry args={[casingW, height, casingThick]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.4} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-        <mesh position={[width / 2 + casingW / 2 - 0.005, 0, -casingThick / 2]}>
-          <boxGeometry args={[casingW, height, casingThick]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.4} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-        <mesh position={[0, height / 2 + casingW / 2 - 0.005, -casingThick / 2]}>
-          <boxGeometry args={[width + casingW * 2 - 0.01, casingW, casingThick]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.4} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-      </group>
-
-      {/* Center Mullion if wide */}
-      {width > 1.0 && (
-        <mesh position={[0, 0, 0]} castShadow>
-          <boxGeometry args={[0.03, glassH, frameDepth * 0.9]} />
-          <meshStandardMaterial color="#0f172a" roughness={0.4} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-      )}
-
-      {/* Architectural Reflective Tinted Glass */}
-      <mesh position={[0, 0, 0]}>
-        <boxGeometry args={[glassW, glassH, 0.012]} />
-        <meshStandardMaterial
-          color="#bae6fd"
-          transparent
-          opacity={0.38}
-          roughness={0.08}
-          metalness={0.2}
-        />
-      </mesh>
     </group>
   );
 };

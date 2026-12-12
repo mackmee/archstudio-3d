@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import { MaterialItem, getMaterialById } from '@/data/materials';
 import { useAssetManifest } from '@/lib/assetManifest';
-import { buildEmbossedBumpCanvas } from '@/lib/seamlessTexture';
+import { buildEmbossedBumpCanvas, buildFlutedSlatBumpCanvas } from '@/lib/seamlessTexture';
 
 // Cache for base procedural CanvasTextures keyed by materialId
 const baseTextureCache = new Map<string, THREE.CanvasTexture>();
@@ -190,21 +190,29 @@ export function preloadImageUrls(urls: Array<string | undefined>, limit = 16): v
   }
 }
 
-function getOrCreateBumpFromDiffuse(url: string, diffuseTex: THREE.Texture): THREE.CanvasTexture | null {
-  if (generatedBumpCache.has(url)) {
-    return touchLru(generatedBumpCache, url, MAX_CACHED_BUMP_TEXTURES)!;
+function getOrCreateBumpFromDiffuse(
+  url: string,
+  diffuseTex: THREE.Texture,
+  ribCount?: number
+): THREE.CanvasTexture | null {
+  const cacheKey = ribCount !== undefined ? `${url}::rib${ribCount}` : url;
+  if (generatedBumpCache.has(cacheKey)) {
+    return touchLru(generatedBumpCache, cacheKey, MAX_CACHED_BUMP_TEXTURES)!;
   }
   const img = diffuseTex.image as HTMLImageElement | HTMLCanvasElement | undefined;
   if (!img || typeof document === 'undefined') return null;
   try {
-    const bumpCanvas = buildEmbossedBumpCanvas(img, 512);
+    const bumpCanvas =
+      ribCount !== undefined
+        ? buildFlutedSlatBumpCanvas(img, ribCount, 512)
+        : buildEmbossedBumpCanvas(img, 512);
     const bumpTex = new THREE.CanvasTexture(bumpCanvas);
     bumpTex.wrapS = THREE.RepeatWrapping;
     bumpTex.wrapT = THREE.RepeatWrapping;
     bumpTex.colorSpace = THREE.NoColorSpace;
     bumpTex.anisotropy = 8;
     bumpTex.needsUpdate = true;
-    setLru(generatedBumpCache, url, bumpTex, MAX_CACHED_BUMP_TEXTURES);
+    setLru(generatedBumpCache, cacheKey, bumpTex, MAX_CACHED_BUMP_TEXTURES);
     return bumpTex;
   } catch {
     return null;
@@ -721,13 +729,21 @@ export function usePbrMaterialMaps(
 
   const result = useMemo<ResolvedPbrMaps>(() => {
     if (diffuseUrl && syncDiff) {
+      const isWallPanel = material.category === 'wallpanel';
       const wantsBump =
         !syncNorm &&
-        (Boolean(material.bumpScale) ||
+        (isWallPanel ||
+          Boolean(material.bumpScale) ||
           material.subcategory === 'classic_damask' ||
           material.category === 'wallpaper');
       const baseBump =
-        wantsBump && activeDiffUrl ? getOrCreateBumpFromDiffuse(activeDiffUrl, syncDiff) : null;
+        wantsBump && activeDiffUrl
+          ? getOrCreateBumpFromDiffuse(
+              activeDiffUrl,
+              syncDiff,
+              isWallPanel ? material.ribCount ?? 16 : undefined
+            )
+          : null;
 
       return {
         map: cloneWithRepeat(syncDiff, repeatX, repeatY, true, offsetX, offsetY, wrapMode),
@@ -740,7 +756,7 @@ export function usePbrMaterialMaps(
         bumpMap: baseBump
           ? cloneWithRepeat(baseBump, repeatX, repeatY, false, offsetX, offsetY, wrapMode)
           : null,
-        bumpScale: material.bumpScale ?? (wantsBump ? 0.015 : 0),
+        bumpScale: material.bumpScale ?? (isWallPanel ? 0.036 : wantsBump ? 0.015 : 0),
         isRealPbr: true,
       };
     }
@@ -780,6 +796,7 @@ export function usePbrMaterialMaps(
     material.type,
     material.id,
     material.bumpScale,
+    material.ribCount,
     material.subcategory,
     material.category,
     widthMeters,

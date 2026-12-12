@@ -9,6 +9,7 @@ import {
 } from '@/types/floorplan';
 import { getMaterialById, DEFAULT_WALL_MATERIAL_ID, FlooringCategory } from '@/data/materials';
 import { getDoorById, formatDoorSizeMm } from '@/data/doorsCatalog';
+import { getWindowById, WINDOW_FRAME_PALETTE } from '@/data/windowsCatalog';
 import { getFurnitureCatalogItem } from '@/data/furniture';
 import { distance } from '@/lib/geometry';
 import {
@@ -1109,19 +1110,51 @@ export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeof
     });
 
     let finishIdx = 4;
+    let totalWallPanelAreaSqm = 0;
+
     for (const [matId, netArea] of Object.entries(wallFinishAreaByMat)) {
       if (netArea <= 0.1) continue;
       const mat = getMaterialById(matId);
       const isWallpaper = mat.category === 'wallpaper';
+      const isWallPanel = mat.category === 'wallpanel';
       const unitPrice = resolvePrice(matId, mat.pricePerUnit);
 
-      if (isWallpaper) {
+      if (isWallPanel) {
+        totalWallPanelAreaSqm += netArea;
+        const panelArea = Math.max(0.15, mat.panelAreaSqm || 0.336);
+        const netPanels = netArea / panelArea;
+        const grossPanels = Math.max(1, Math.ceil((netArea * 1.07) / panelArea));
+        const panelDisplayUz = mat.nameUz || mat.name;
+        const panelDisplayRu = mat.nameRu || mat.name;
+
+        finishesItems.push({
+          id: `srn_finish_${matId}`,
+          priceKey: matId,
+          srnCode: `SRN 4.02.15-${String(finishIdx).padStart(2, '0')}`,
+          assemblyGroup: 'finishes',
+          nameUz: `3D Devor Paneli: ${panelDisplayUz}`,
+          nameRu: `3D Стеновая панель: ${panelDisplayRu}`,
+          layerDetailUz: `${roundQty(netArea, 1)} m² · ${mat.brand || 'AGT'} (${mat.dimensionsLabel || `${mat.thicknessMm || 14} mm`}) +7% kesim`,
+          layerDetailRu: `${roundQty(netArea, 1)} м² · ${mat.brand || 'AGT'} (${mat.dimensionsLabel || `${mat.thicknessMm || 14} мм`}) +7% подрезка`,
+          homeownerNameUz: `Devor paneli / Reyka (${panelDisplayUz})`,
+          homeownerNameRu: `Стеновые панели / Рейки (${panelDisplayRu})`,
+          homeownerNoteUz: `${roundQty(netArea, 1)} m² devor uchun, 7% kesim zaxirasi bilan`,
+          homeownerNoteRu: `На ${roundQty(netArea, 1)} м² стены, с запасом 7% на подрезку`,
+          netQty: roundQty(netPanels, 1),
+          wastePct: 7,
+          grossQty: grossPanels,
+          unitUz: 'dona',
+          unitRu: 'шт',
+          unitPriceUsd: unitPrice,
+          totalCostUsd: roundQty(grossPanels * unitPrice, 2),
+        });
+      } else if (isWallpaper) {
         const netRolls = netArea / 10.6;
         const grossRolls = Math.max(1, Math.ceil((netArea * 1.08) / 10.6));
         finishesItems.push({
           id: `srn_finish_${matId}`,
           priceKey: matId,
-          srnCode: `SRN 4.02.15-0${finishIdx}`,
+          srnCode: `SRN 4.02.15-${String(finishIdx).padStart(2, '0')}`,
           assemblyGroup: 'finishes',
           nameUz: `Gulqog‘oz: ${mat.name}`,
           nameRu: `Обои: ${mat.name}`,
@@ -1145,7 +1178,7 @@ export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeof
         finishesItems.push({
           id: `srn_finish_${matId}`,
           priceKey: matId,
-          srnCode: `SRN 4.02.15-0${finishIdx}`,
+          srnCode: `SRN 4.02.15-${String(finishIdx).padStart(2, '0')}`,
           assemblyGroup: 'finishes',
           nameUz: `Interyer bo‘yog‘i: ${mat.name}`,
           nameRu: `Интерьерная краска: ${mat.name}`,
@@ -1165,6 +1198,34 @@ export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeof
         });
       }
       finishIdx++;
+    }
+
+    // Companion Mounting Adhesive (Suyuq mix) whenever AGT / Frente 3D Wall Panels are used
+    if (totalWallPanelAreaSqm > 0.1) {
+      const tubesNet = totalWallPanelAreaSqm / 2.2;
+      const tubesGross = Math.max(1, Math.ceil(tubesNet * 1.08));
+      const pGlue = resolvePrice('srn_wallpanel_adhesive', 4.6);
+      finishesItems.push({
+        id: 'srn_wallpanel_adhesive',
+        priceKey: 'srn_wallpanel_adhesive',
+        srnCode: 'SRN 4.02.15-40',
+        assemblyGroup: 'finishes',
+        nameUz: 'Devor paneli montaj yelimi (Suyuq mix / MS-Polimer)',
+        nameRu: 'Монтажный клей для стеновых панелей (Жидкие гвозди)',
+        layerDetailUz: `${roundQty(totalWallPanelAreaSqm, 1)} m² AGT / Frente panellarni yopishtirish`,
+        layerDetailRu: `${roundQty(totalWallPanelAreaSqm, 1)} м² монтаж панелей AGT / Frente`,
+        homeownerNameUz: 'Panel yelimi (Suyuq mix)',
+        homeownerNameRu: 'Клей для стеновых панелей (Жидкие гвозди)',
+        homeownerNoteUz: 'Reyka va 3D panellarni devorga mahkam yopishtirish uchun',
+        homeownerNoteRu: 'Для надёжного крепления реек и 3D-панелей к стене',
+        netQty: roundQty(tubesNet, 1),
+        wastePct: 8,
+        grossQty: tubesGross,
+        unitUz: 'tuba',
+        unitRu: 'туб',
+        unitPriceUsd: pGlue,
+        totalCostUsd: roundQty(tubesGross * pGlue, 2),
+      });
     }
 
     const ceilMat = getMaterialById(ceilingMaterialId);
@@ -1382,27 +1443,171 @@ export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeof
   }
 
   if (windowOpenings.length > 0 && windowAreaSqm > 0) {
-    const pWindow = resolvePrice('srn_windows', 115);
+    const USD_TO_UZS_WIN = 12800;
+    let totalPodokonnikM = 0;
+    let totalOtlivM = 0;
+
+    // Group placed windows by chosen IMZO catalog model
+    const winGroups = new Map<
+      string,
+      { model: ReturnType<typeof getWindowById>; areaSqm: number; count: number; colorLabelUz: string; colorLabelRu: string }
+    >();
+
+    for (const wOp of windowOpenings) {
+      const model = getWindowById(wOp.windowModelId);
+      const area = Math.max(0.25, wOp.width * wOp.height);
+      const colKey = wOp.frameColor || model.defaultFrameColor;
+      const colSpec = WINDOW_FRAME_PALETTE[colKey];
+      const existing = winGroups.get(model.id);
+      if (existing) {
+        existing.areaSqm += area;
+        existing.count += 1;
+      } else {
+        winGroups.set(model.id, {
+          model,
+          areaSqm: area,
+          count: 1,
+          colorLabelUz: colSpec.labelUz,
+          colorLabelRu: colSpec.labelRu,
+        });
+      }
+      if (!model.isBalconyDoor) {
+        totalPodokonnikM += wOp.width + 0.12;
+        totalOtlivM += wOp.width + 0.08;
+      }
+    }
+
+    let winSeq = 60;
+    winGroups.forEach(({ model, areaSqm, count, colorLabelUz, colorLabelRu }) => {
+      const roundedArea = roundQty(areaSqm, 2);
+      const priceKey = `srn_window_model_${model.id}`;
+      const catalogUsdSqm = roundQty(model.priceUzsPerSqm / USD_TO_UZS_WIN, 2);
+      const unitUsd = resolvePrice(priceKey, catalogUsdSqm);
+
+      openingsRoofItems.push({
+        id: priceKey,
+        priceKey,
+        srnCode: `SRN 4.02.10-${winSeq++}`,
+        assemblyGroup: 'openings_roof',
+        nameUz: `IMZO Deraza: ${model.nameUz} (${count} dona)`,
+        nameRu: `Окно IMZO: ${model.nameRu} (${count} шт)`,
+        layerDetailUz: `${model.profileMaterial === 'thermal_aluminum' ? 'Termal Alyumin' : 'PVX'} · ${model.glazingLayers}-qatlam shisha · ${colorLabelUz}`,
+        layerDetailRu: `${model.profileMaterial === 'thermal_aluminum' ? 'Термо-алюминий' : 'ПВХ'} · ${model.glazingLayers}-слойный пакет · ${colorLabelRu}`,
+        homeownerNameUz: `IMZO ${model.nameUz} (${count} ta)`,
+        homeownerNameRu: `IMZO ${model.nameRu} (${count} шт)`,
+        homeownerNoteUz: `${roundedArea} m² · ${colorLabelUz} profil`,
+        homeownerNoteRu: `${roundedArea} м² · профиль ${colorLabelRu}`,
+        netQty: roundedArea,
+        wastePct: 0,
+        grossQty: roundedArea,
+        unitUz: 'm²',
+        unitRu: 'м²',
+        unitPriceUsd: unitUsd,
+        totalCostUsd: roundQty(roundedArea * unitUsd, 2),
+      });
+    });
+
+    // Companion Line 1: Interior Podokonnik (Window Sill)
+    if (totalPodokonnikM > 0.2) {
+      const podM = roundQty(totalPodokonnikM, 1);
+      const pPod = resolvePrice('srn_window_podokonnik', 14.5);
+      openingsRoofItems.push({
+        id: 'srn_window_podokonnik',
+        priceKey: 'srn_window_podokonnik',
+        srnCode: 'SRN 4.02.10-80',
+        assemblyGroup: 'openings_roof',
+        nameUz: 'Deraza tokchasi (Podokonnik PVX 300 mm)',
+        nameRu: 'Подоконник ПВХ (ширина 300 мм)',
+        layerDetailUz: 'Ichki oyna tokchalari (chetdan +6 sm chiqishi bilan)',
+        layerDetailRu: 'Внутренние подоконники с припуском на откосы',
+        homeownerNameUz: 'Deraza tokchalari (Podokonnik)',
+        homeownerNameRu: 'Подоконники для окон',
+        homeownerNoteUz: 'Barcha derazalar kengligi bo‘yicha aniq hisoblangan',
+        homeownerNoteRu: 'Точный расчёт по ширине всех окон в доме',
+        netQty: podM,
+        wastePct: 0,
+        grossQty: podM,
+        unitUz: 'metr',
+        unitRu: 'м',
+        unitPriceUsd: pPod,
+        totalCostUsd: roundQty(podM * pPod, 2),
+      });
+    }
+
+    // Companion Line 2: Exterior Otliv (Rain Drip Ledge)
+    if (totalOtlivM > 0.2) {
+      const otlM = roundQty(totalOtlivM, 1);
+      const pOtl = resolvePrice('srn_window_otliv', 6.2);
+      openingsRoofItems.push({
+        id: 'srn_window_otliv',
+        priceKey: 'srn_window_otliv',
+        srnCode: 'SRN 4.02.10-81',
+        assemblyGroup: 'openings_roof',
+        nameUz: 'Tashqi yomg‘ir qaytaruvchi (Otliv 150 mm)',
+        nameRu: 'Наружный водоотлив (Оцинкованный 150 мм)',
+        layerDetailUz: 'Fasad tomondan suv oqizuvchi metall profil',
+        layerDetailRu: 'Металлический отлив для защиты от дождя',
+        homeownerNameUz: 'Deraza tashqi otlivi (suv qaytaruvchi)',
+        homeownerNameRu: 'Наружные оконные отливы',
+        homeownerNoteUz: 'Yomg‘ir suvi devorga kirmasligi uchun tashqi metall profil',
+        homeownerNoteRu: 'Защищает фасад от дождевой воды под окнами',
+        netQty: otlM,
+        wastePct: 0,
+        grossQty: otlM,
+        unitUz: 'metr',
+        unitRu: 'м',
+        unitPriceUsd: pOtl,
+        totalCostUsd: roundQty(otlM * pOtl, 2),
+      });
+    }
+
+    // Companion Line 3: Mounting Foam (Montaj ko'pigi / Pena)
+    const foamCans = Math.max(1, Math.ceil(windowOpenings.length * 0.75));
+    const pFoam = resolvePrice('srn_window_foam', 5.8);
     openingsRoofItems.push({
-      id: 'srn_windows',
-      priceKey: 'srn_windows',
-      srnCode: 'SRN 4.02.10-02',
+      id: 'srn_window_foam',
+      priceKey: 'srn_window_foam',
+      srnCode: 'SRN 4.02.10-82',
       assemblyGroup: 'openings_roof',
-      nameUz: `Energiya tejovchi deraza bloklari (${windowOpenings.length} dona)`,
-      nameRu: `Энергосберегающие оконные блоки (${windowOpenings.length} шт)`,
-      layerDetailUz: '2 kamerali PVX/Alyuminiy shishapaket + podokonnik',
-      layerDetailRu: '2-камерный ПВХ/Алюминий стеклопакет + подоконник',
-      homeownerNameUz: `Plastik / Alyuminiy derazalar (${windowOpenings.length} ta)`,
-      homeownerNameRu: `Пластиковые / Алюминиевые окна (${windowOpenings.length} шт)`,
-      homeownerNoteUz: 'Issiqlik saqlovchi shishapaket va deraza tokchasi bilan',
-      homeownerNoteRu: 'Тёплый стеклопакет вместе с подоконниками',
-      netQty: windowAreaSqm,
+      nameUz: 'Professional montaj ko‘pigi (Pena + germetik)',
+      nameRu: 'Профессиональная монтажная пена и герметик',
+      layerDetailUz: `${windowOpenings.length} ta deraza atrofini germetik yopish`,
+      layerDetailRu: `Герметизация швов для ${windowOpenings.length} окон`,
+      homeownerNameUz: 'Deraza montaj ko‘pigi (Pena)',
+      homeownerNameRu: 'Монтажная пена для окон',
+      homeownerNoteUz: 'Deraza chetidan sovuq kirmasligi uchun issiq izolyatsiya',
+      homeownerNoteRu: 'Для плотной теплоизоляции оконных швов',
+      netQty: foamCans,
       wastePct: 0,
-      grossQty: windowAreaSqm,
-      unitUz: 'm²',
-      unitRu: 'м²',
-      unitPriceUsd: pWindow,
-      totalCostUsd: roundQty(windowAreaSqm * pWindow, 2),
+      grossQty: foamCans,
+      unitUz: 'ballon',
+      unitRu: 'баллон',
+      unitPriceUsd: pFoam,
+      totalCostUsd: roundQty(foamCans * pFoam, 2),
+    });
+
+    // Companion Line 4: Window Installation Work
+    const pWinInstall = resolvePrice('srn_window_installation', 22);
+    openingsRoofItems.push({
+      id: 'srn_window_installation',
+      priceKey: 'srn_window_installation',
+      srnCode: 'SRN 4.02.10-83',
+      assemblyGroup: 'openings_roof',
+      nameUz: 'Deraza bloklarini o‘rnatish va sozlash ishi (IMZO Montaj)',
+      nameRu: 'Монтаж и регулировка оконных блоков (IMZO)',
+      layerDetailUz: `${windowOpenings.length} ta deraza, podokonnik va otliv o‘rnatish`,
+      layerDetailRu: `Установка ${windowOpenings.length} окон, подоконников и отливов`,
+      homeownerNameUz: 'Derazalarni o‘rnatish usta xizmati',
+      homeownerNameRu: 'Установка (монтаж) окон под ключ',
+      homeownerNoteUz: 'Podokonnik, otliv va tabaqalarni aniq sozlash bilan birga',
+      homeownerNoteRu: 'Включая монтаж подоконников, отливов и регулировку створок',
+      netQty: windowOpenings.length,
+      wastePct: 0,
+      grossQty: windowOpenings.length,
+      unitUz: 'dona',
+      unitRu: 'шт',
+      unitPriceUsd: pWinInstall,
+      totalCostUsd: roundQty(windowOpenings.length * pWinInstall, 2),
     });
   }
 
@@ -1551,21 +1756,30 @@ export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeof
     ({ item, qty }, idx) => {
       const cat = getFurnitureCatalogItem(item.catalogId);
       const unitPrice = resolvePrice(item.catalogId, item.price || cat.price, true);
-      const label = item.name || cat.name;
+      const labelUz = cat.nameUz || item.name || cat.name;
+      const labelRu = cat.nameRu || item.name || cat.name;
+      const brandPrefix = cat.brand ? `${cat.brand} · ` : '';
+      const dimTextUz =
+        cat.dimensionsLabel ||
+        `${cat.dimensions.width}×${cat.dimensions.depth}×${cat.dimensions.height} m`;
+      const dimTextRu =
+        cat.dimensionsLabel
+          ? cat.dimensionsLabel.replace('sm', 'см')
+          : `${cat.dimensions.width}×${cat.dimensions.depth}×${cat.dimensions.height} м`;
       return {
         id: `srn_furn_${item.catalogId}`,
         priceKey: item.catalogId,
         isFurniture: true,
         srnCode: `INT-${String(idx + 1).padStart(2, '0')}`,
         assemblyGroup: 'furniture',
-        nameUz: label,
-        nameRu: label,
-        layerDetailUz: `${cat.dimensions.width}×${cat.dimensions.depth}×${cat.dimensions.height} m`,
-        layerDetailRu: `${cat.dimensions.width}×${cat.dimensions.depth}×${cat.dimensions.height} м`,
-        homeownerNameUz: label,
-        homeownerNameRu: label,
-        homeownerNoteUz: `O‘lchami: ${cat.dimensions.width} × ${cat.dimensions.depth} m`,
-        homeownerNoteRu: `Размер: ${cat.dimensions.width} × ${cat.dimensions.depth} м`,
+        nameUz: labelUz,
+        nameRu: labelRu,
+        layerDetailUz: `${brandPrefix}${dimTextUz}`,
+        layerDetailRu: `${brandPrefix}${dimTextRu}`,
+        homeownerNameUz: labelUz,
+        homeownerNameRu: labelRu,
+        homeownerNoteUz: `${brandPrefix}O‘lchami: ${dimTextUz}`,
+        homeownerNoteRu: `${brandPrefix}Размер: ${dimTextRu}`,
         netQty: qty,
         wastePct: 0,
         grossQty: qty,

@@ -10,6 +10,7 @@ import { getFurnitureCatalogItem } from '@/data/furniture';
 import { useAssetManifest } from '@/lib/assetManifest';
 import { resolveRenderableTextureUrl } from '@/lib/textures';
 import { ProceduralFurnitureModel } from './ProceduralFurnitureModels';
+import { CabinetMesh3D } from './CabinetMesh3D';
 
 interface GlbBoundaryProps {
   fallback: React.ReactNode;
@@ -344,10 +345,20 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
         {resolvedGlbUrl ? (
           <GlbErrorBoundary
             fallback={
-              <ProceduralFurnitureModel
-                modelType={catalogItem.modelType}
-                color={item.color || catalogItem.defaultColor}
-              />
+              catalogItem.cabinetConfig ? (
+                <CabinetMesh3D
+                  dimensions={catalogItem.dimensions}
+                  config={catalogItem.cabinetConfig}
+                  overrideColor={item.color}
+                  doorsOpen={Boolean(item.doorsOpen3D)}
+                  ledOn={item.ledOn3D ?? Boolean(catalogItem.cabinetConfig.hasLedBacklight)}
+                />
+              ) : (
+                <ProceduralFurnitureModel
+                  modelType={catalogItem.modelType}
+                  color={item.color || catalogItem.defaultColor}
+                />
+              )
             }
           >
             <Suspense fallback={<DefaultFallbackBox dimensions={catalogItem.dimensions} />}>
@@ -358,6 +369,14 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
               />
             </Suspense>
           </GlbErrorBoundary>
+        ) : catalogItem.cabinetConfig ? (
+          <CabinetMesh3D
+            dimensions={catalogItem.dimensions}
+            config={catalogItem.cabinetConfig}
+            overrideColor={item.color}
+            doorsOpen={Boolean(item.doorsOpen3D)}
+            ledOn={item.ledOn3D ?? Boolean(catalogItem.cabinetConfig.hasLedBacklight)}
+          />
         ) : (
           <ProceduralFurnitureModel
             modelType={catalogItem.modelType}

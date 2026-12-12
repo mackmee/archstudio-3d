@@ -1,6 +1,8 @@
 import { Language } from '@/store/usePreferencesStore';
 import { PINTEREST_WALLPAPER_NAMES } from '@/data/pinterestWallpapers';
 import { FLOORING_CATALOG_NAMES } from '@/data/flooringCatalog';
+import { WALL_PANEL_NAMES } from '@/data/wallPanelsCatalog';
+import { CABINET_NAMES } from '@/data/cabinetsCatalog';
 
 export const translations = {
   uz: {
@@ -440,6 +442,28 @@ export const translations = {
     doorBadgeInterior: 'Ichki eshik',
     doorBadgeExterior: 'Kirish eshigi',
     doorNoDoorsInPlan: 'Chizmada hali eshik yo‘q. 2D chizmada eshik qo‘shing.',
+
+    // Stage 19: 40 Interactive IMZO Windows, AGT Wall Panels & Shkaflar/Stenkalar
+    catWallPanels: 'Panellar',
+    catWindows: 'Derazalar',
+    winCatAll: 'Barchasi',
+    winCatStandard: 'Standart',
+    winCatPanorama: 'Panorama / Slayd',
+    winCatArchDecor: 'Arka / Shpros / Loft',
+    winCatProfileEnergy: 'Rang / Energiya',
+    winToggleOpen: 'Ochish',
+    winToggleClose: 'Yopish',
+    winFrameColorLabel: 'Profil rangi:',
+    winApplySingle: 'Faqat shu derazaga',
+    winApplyAll: 'Barcha derazalarga',
+    winClickHint: '3D derazani 1 marta bosing (tanlash) yoki 2 marta bosing (ochish/yopish)',
+    winNoWindowsInPlan: 'Chizmada hali deraza yo‘q. 2D chizmada deraza qo‘shing.',
+    furnCatStenkalar: 'Stenkalar',
+    furnCatShkaflar: 'Shkaflar',
+    cabDoorsOpen: 'Eshiklarini ochish',
+    cabDoorsClose: 'Eshiklarini yopish',
+    cabLedOn: 'Vitrin LED: Yoniq',
+    cabLedOff: 'Vitrin LED: O‘chiq',
 
     // 3D Design Sidebar
     tabMaterials: 'Materiallar',
@@ -1085,6 +1109,28 @@ export const translations = {
     doorBadgeExterior: 'Входная дверь',
     doorNoDoorsInPlan: 'На плане пока нет дверей. Добавьте дверь в 2D редакторе.',
 
+    // Stage 19: 40 Interactive IMZO Windows, AGT Wall Panels & Shkaflar/Stenkalar
+    catWallPanels: 'Панели',
+    catWindows: 'Окна',
+    winCatAll: 'Все',
+    winCatStandard: 'Стандарт',
+    winCatPanorama: 'Панорама / Слайд',
+    winCatArchDecor: 'Арка / Шпросы / Лофт',
+    winCatProfileEnergy: 'Цвет / Энерго',
+    winToggleOpen: 'Открыть',
+    winToggleClose: 'Закрыть',
+    winFrameColorLabel: 'Цвет профиля:',
+    winApplySingle: 'Только к этому',
+    winApplyAll: 'Ко всем окнам',
+    winClickHint: '1 клик по 3D окну — выбрать, 2 клика — открыть / закрыть створку',
+    winNoWindowsInPlan: 'На плане пока нет окон. Добавьте окно в 2D редакторе.',
+    furnCatStenkalar: 'Стенки',
+    furnCatShkaflar: 'Шкафы',
+    cabDoorsOpen: 'Открыть дверцы',
+    cabDoorsClose: 'Закрыть дверцы',
+    cabLedOn: 'LED витрины: Вкл',
+    cabLedOff: 'LED витрины: Выкл',
+
     // 3D Design Sidebar
     tabMaterials: 'Материалы',
     tabFurniture: 'Мебель и Декор',
@@ -1364,6 +1410,7 @@ export const materialNames: Record<string, { uz: string; ru: string }> = {
   ceil_satin_stretch: { uz: 'Satin Tortma Shift (Natyajnoy)', ru: 'Сатиновый Натяжной Потолок' },
   ceil_acoustic_wood: { uz: 'Akustik Yog‘och Panellar', ru: 'Акустические Деревянные Панели' },
   ceil_recessed_concrete: { uz: 'Arxitektura Ochiq Betoni', ru: 'Архитектурный Бетонный Потолок' },
+  ...WALL_PANEL_NAMES,
 };
 
 /**
@@ -1424,4 +1471,5 @@ export const furnitureNames: Record<string, { uz: string; ru: string }> = {
   furn_entry_console: { uz: 'Dahliz Konsoli va Oyoq kiyim javoni', ru: 'Консоль для Прихожей и Обувница' },
   furn_curtain: { uz: 'Shiftgacha Cho‘zilgan Pardalar', ru: 'Шторы от Потолка до Пола' },
   furn_plant: { uz: 'Katta Monstera O‘simligi', ru: 'Монстера в Керамическом Кашпо' },
+  ...CABINET_NAMES,
 };

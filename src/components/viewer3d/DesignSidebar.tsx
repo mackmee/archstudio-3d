@@ -26,6 +26,7 @@ import {
   FurnitureCategory,
   FURNITURE_CATALOG,
   getFurnitureByCategory,
+  getFurnitureCatalogItem,
 } from '@/data/furniture';
 import { distance, formatMeters } from '@/lib/geometry';
 import {
@@ -49,6 +50,8 @@ import {
   AlertTriangle,
   DoorOpen,
   DoorClosed,
+  Lightbulb,
+  AppWindow,
 } from 'lucide-react';
 import { OnlineAssetBrowserModal } from './OnlineAssetBrowserModal';
 import { resolveRenderableTextureUrl, preloadImageUrls } from '@/lib/textures';
@@ -63,9 +66,17 @@ import {
   formatDoorSizeMm,
   getDoorById,
 } from '@/data/doorsCatalog';
+import {
+  WINDOWS_CATALOG,
+  WINDOW_FRAME_PALETTE,
+  WindowCatalogItem,
+  WindowCategory,
+  WindowFrameColor,
+  getWindowById,
+} from '@/data/windowsCatalog';
 
 type SidebarTopTab = 'materials' | 'themes' | 'furniture';
-type SidebarMaterialCategory = MaterialCategory | 'doors';
+type SidebarMaterialCategory = MaterialCategory | 'doors' | 'windows';
 type ThemesSubTab = 'palettes' | 'styles';
 
 export const DesignSidebar: React.FC = () => {
@@ -95,6 +106,12 @@ export const DesignSidebar: React.FC = () => {
     applyDoorModelToAllInteriorDoors,
     setDoorHandleFinish,
     applyDoorHandleFinishToAll,
+    openWindows,
+    toggleWindowOpen,
+    setWindowModel,
+    applyWindowModelToAll,
+    setWindowFrameColor,
+    applyWindowFrameColorToAll,
     customMaterials,
     addCustomMaterial,
     updateCustomMaterialTileSize,
@@ -118,6 +135,7 @@ export const DesignSidebar: React.FC = () => {
   const [flooringSubFilter, setFlooringSubFilter] = useState<'all' | FlooringCategory>('all');
   const [doorTypeFilter, setDoorTypeFilter] = useState<'all' | DoorType>('all');
   const [doorColorFilter, setDoorColorFilter] = useState<'all' | DoorColorFamily>('all');
+  const [windowCategoryFilter, setWindowCategoryFilter] = useState<'all' | WindowCategory>('all');
   const [wallSide, setWallSide] = useState<'both' | 'left' | 'right'>('both');
   const [prevTargetSig, setPrevTargetSig] = useState<string>(
     `${selected3DTarget?.type || ''}:${selected3DTarget?.id || ''}:${selected3DTarget?.side || ''}:${selected3DTarget?.roomId || ''}`
@@ -215,6 +233,9 @@ export const DesignSidebar: React.FC = () => {
     } else if (selected3DTarget?.type === 'door') {
       setActiveTab('materials');
       setActiveCategory('doors');
+    } else if (selected3DTarget?.type === 'window') {
+      setActiveTab('materials');
+      setActiveCategory('windows');
     } else if (
       selected3DTarget?.type === 'wall' ||
       selected3DTarget?.type === 'floor' ||
@@ -232,7 +253,12 @@ export const DesignSidebar: React.FC = () => {
         if (selected3DTarget.side === 'left' || selected3DTarget.side === 'right' || selected3DTarget.side === 'both') {
           setWallSide(selected3DTarget.side);
         }
-        if (activeCategory === 'flooring' || activeCategory === 'ceiling' || activeCategory === 'doors') {
+        if (
+          activeCategory === 'flooring' ||
+          activeCategory === 'ceiling' ||
+          activeCategory === 'doors' ||
+          activeCategory === 'windows'
+        ) {
           setActiveCategory('wallpaper');
         }
       }
@@ -278,7 +304,12 @@ export const DesignSidebar: React.FC = () => {
   const handleSelectSurfaceTarget = (surface: 'wall' | 'floor' | 'ceiling') => {
     if (surface === 'wall') {
       setSelected3DTarget(selectedWall ? { type: 'wall', id: selectedWall.id } : { type: 'wall' });
-      if (activeCategory === 'flooring' || activeCategory === 'ceiling' || activeCategory === 'doors') {
+      if (
+        activeCategory === 'flooring' ||
+        activeCategory === 'ceiling' ||
+        activeCategory === 'doors' ||
+        activeCategory === 'windows'
+      ) {
         setActiveCategory('wallpaper');
       }
     } else if (surface === 'floor') {
@@ -289,6 +320,23 @@ export const DesignSidebar: React.FC = () => {
       setActiveCategory('ceiling');
     }
   };
+
+  // All windows & active target window for IMZO 40-Model Derazalar catalog
+  const allWindowOpenings = openings.filter((o) => o.type === 'window');
+  const activeWindowOpening =
+    (selected3DTarget?.type === 'window' && selected3DTarget.id
+      ? allWindowOpenings.find((w) => w.id === selected3DTarget.id)
+      : null) ||
+    allWindowOpenings[0] ||
+    null;
+  const activeWindowModel: WindowCatalogItem | null = activeWindowOpening
+    ? getWindowById(activeWindowOpening.windowModelId)
+    : null;
+  const activeWindowIsOpen = activeWindowOpening
+    ? Boolean(openWindows[activeWindowOpening.id] ?? activeWindowOpening.isOpen3D)
+    : false;
+  const activeWindowFrameColor: WindowFrameColor =
+    activeWindowOpening?.frameColor || activeWindowModel?.defaultFrameColor || 'white';
 
   // All doors in the floorplan & active target door for the Eshiklar catalog
   const allDoorOpenings = openings.filter((o) => o.type === 'door');
@@ -324,13 +372,28 @@ export const DesignSidebar: React.FC = () => {
       if (activeDoorOpening) {
         setSelected3DTarget({ type: 'door', id: activeDoorOpening.id });
       }
+    } else if (catId === 'windows') {
+      if (activeWindowOpening) {
+        setSelected3DTarget({ type: 'window', id: activeWindowOpening.id });
+      }
     } else if (
       selected3DTarget?.type === 'floor' ||
       selected3DTarget?.type === 'ceiling' ||
-      selected3DTarget?.type === 'door'
+      selected3DTarget?.type === 'door' ||
+      selected3DTarget?.type === 'window'
     ) {
       setSelected3DTarget({ type: 'wall' });
     }
+  };
+
+  const handleApplyWindowModel = (win: WindowCatalogItem) => {
+    if (!activeWindowOpening) {
+      showFeedback(getTranslation(language, 'winNoWindowsInPlan'), 3000);
+      return;
+    }
+    setWindowModel(activeWindowOpening.id, win.id);
+    setSelected3DTarget({ type: 'window', id: activeWindowOpening.id });
+    showFeedback(language === 'ru' ? win.nameRu : win.nameUz, 2400);
   };
 
   const handleApplyDoorModel = (door: DoorCatalogItem) => {
@@ -402,11 +465,16 @@ export const DesignSidebar: React.FC = () => {
     if (
       currentActiveMaterialId &&
       (getMaterialById(currentActiveMaterialId).category === 'wallpaper' ||
-        getMaterialById(currentActiveMaterialId).category === 'paint')
+        getMaterialById(currentActiveMaterialId).category === 'paint' ||
+        getMaterialById(currentActiveMaterialId).category === 'wallpanel')
     ) {
       return currentActiveMaterialId;
     }
-    if (activeCategory === 'wallpaper' || activeCategory === 'paint') {
+    if (
+      activeCategory === 'wallpaper' ||
+      activeCategory === 'paint' ||
+      activeCategory === 'wallpanel'
+    ) {
       return categoryMaterials[0]?.id ?? 'wp_linen_beige';
     }
     return walls[0]?.materialLeftId || 'wp_linen_beige';
@@ -436,18 +504,24 @@ export const DesignSidebar: React.FC = () => {
         ? catItem.defaultElevation ?? 1.45
         : 0;
 
+    const placedName =
+      (language === 'ru' ? catItem.nameRu : catItem.nameUz) ||
+      furnitureNames[catItem.id]?.[language] ||
+      catItem.name;
+
     addFurniture({
       catalogId: catItem.id,
-      name: furnitureNames[catItem.id]?.[language] || catItem.name,
+      name: placedName,
       position: [px, mountY, pz],
       rotationY: 0,
       scale: 1,
       color: catItem.defaultColor,
       price: catItem.price,
+      ledOn3D: Boolean(catItem.cabinetConfig?.hasLedBacklight),
     });
 
     showFeedback(
-      `${furnitureNames[catItem.id]?.[language] || catItem.name} ${
+      `${placedName} ${
         language === 'uz' ? 'sahnaga qo‘yildi' : 'добавлено в сцену'
       }`
     );
@@ -473,7 +547,9 @@ export const DesignSidebar: React.FC = () => {
 
         const cleanName = file.name.replace(/\.[^/.]+$/, '').slice(0, 36) || 'Custom Texture';
         const targetCategory: MaterialCategory =
-          activeCategory === 'paint' || activeCategory === 'doors' ? 'wallpaper' : activeCategory;
+          activeCategory === 'paint' || activeCategory === 'doors' || activeCategory === 'windows'
+            ? 'wallpaper'
+            : activeCategory;
         const matId = `custom_tex_${Date.now()}`;
         const baseTileW = targetCategory === 'flooring' ? 1.0 : 1.06;
         const baseTileH = Number(Math.max(0.4, Math.min(2.8, baseTileW * aspectRatio)).toFixed(2));
@@ -552,13 +628,17 @@ export const DesignSidebar: React.FC = () => {
   const categories: { id: SidebarMaterialCategory; label: string }[] = [
     { id: 'wallpaper', label: language === 'uz' ? 'Gulqog‘oz' : 'Обои' },
     { id: 'paint', label: language === 'uz' ? 'Bo‘yoq' : 'Краска' },
+    { id: 'wallpanel', label: getTranslation(language, 'catWallPanels') },
     { id: 'flooring', label: language === 'uz' ? 'Pol' : 'Пол' },
     { id: 'ceiling', label: language === 'uz' ? 'Shift' : 'Потолок' },
     { id: 'doors', label: getTranslation(language, 'catDoors') },
+    { id: 'windows', label: getTranslation(language, 'catWindows') },
   ];
 
   const furnitureCategories: { id: FurnitureCategory | 'all'; label: string }[] = [
     { id: 'all', label: language === 'uz' ? 'Hammasi' : 'Все' },
+    { id: 'stenkalar', label: getTranslation(language, 'furnCatStenkalar') },
+    { id: 'shkaflar', label: getTranslation(language, 'furnCatShkaflar') },
     { id: 'living', label: language === 'uz' ? 'Mehmonxona' : 'Гостиная' },
     { id: 'bedroom', label: language === 'uz' ? 'Yotoqxona' : 'Спальня' },
     { id: 'kitchen', label: language === 'uz' ? 'Oshxona' : 'Кухня' },
@@ -571,7 +651,9 @@ export const DesignSidebar: React.FC = () => {
   // Subscribe to customMaterials so list refreshes immediately when user uploads/imports textures
   void customMaterials;
   const rawCategoryMaterials =
-    activeCategory === 'doors' ? [] : getMaterialsByCategory(activeCategory);
+    activeCategory === 'doors' || activeCategory === 'windows'
+      ? []
+      : getMaterialsByCategory(activeCategory);
   const categoryMaterials =
     activeCategory === 'wallpaper'
       ? rawCategoryMaterials.filter((m) => {
@@ -597,11 +679,14 @@ export const DesignSidebar: React.FC = () => {
     return matchesType && matchesColor;
   });
 
-  // Stage 18 Bug Fix #1: Gently preload lightweight preview textures for active floor/door category
-  // so clicking any floor or door swaps in <50ms with ZERO white flash!
+  const filteredWindows = WINDOWS_CATALOG.filter(
+    (w) => windowCategoryFilter === 'all' || w.category === windowCategoryFilter
+  );
+
+  // Stage 18/19: Gently preload lightweight preview textures for active floor/panel/door category
   useEffect(() => {
     if (activeTab !== 'materials') return;
-    if (activeCategory === 'flooring') {
+    if (activeCategory === 'flooring' || activeCategory === 'wallpanel') {
       preloadImageUrls(
         categoryMaterials.slice(0, 18).map((m) => m.previewUrl || m.diffuseUrl),
         18
@@ -658,7 +743,11 @@ export const DesignSidebar: React.FC = () => {
       <OnlineAssetBrowserModal
         isOpen={isOnlineBrowserOpen}
         initialMode={onlineBrowserMode}
-        activeMaterialCategory={activeCategory === 'doors' ? 'wallpaper' : activeCategory}
+        activeMaterialCategory={
+          activeCategory === 'doors' || activeCategory === 'windows' || activeCategory === 'wallpanel'
+            ? 'wallpaper'
+            : activeCategory
+        }
         onClose={() => setIsOnlineBrowserOpen(false)}
         onApplyOnlineMaterial={(mat) => {
           addCustomMaterial(mat);
@@ -1006,14 +1095,14 @@ export const DesignSidebar: React.FC = () => {
               )}
             </div>
 
-            {/* 5 Material & Architectural Category Pills (Gulqog'oz | Bo'yoq | Pol | Shift | Eshiklar) */}
-            <div className="grid grid-cols-5 px-3 py-2 gap-1 border-b border-slate-200 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-950/40 shrink-0">
+            {/* 7 Material & Architectural Category Pills (Clean 2-row flex layout with generous breathing room) */}
+            <div className="flex flex-wrap px-3 py-2 gap-1 border-b border-slate-200 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-950/40 shrink-0">
               {categories.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => handleSelectCategory(cat.id)}
-                  className={`py-1.5 px-1 text-[10.5px] font-bold rounded-xl transition truncate cursor-pointer ${
+                  className={`py-1.5 px-2.5 text-[10.5px] font-bold rounded-xl transition cursor-pointer ${
                     activeCategory === cat.id
                       ? 'bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-800'
@@ -1025,8 +1114,8 @@ export const DesignSidebar: React.FC = () => {
               ))}
             </div>
 
-            {/* Stage 16: Quick Upload Custom Wallpaper/Tile + Live CC0 Online Texture Library (hidden on Eshiklar) */}
-            {activeCategory !== 'doors' && (
+            {/* Stage 16: Quick Upload Custom Wallpaper/Tile + Live CC0 Online Texture Library (hidden on Eshiklar/Derazalar) */}
+            {activeCategory !== 'doors' && activeCategory !== 'windows' && (
               <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-950/40 flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
@@ -1367,8 +1456,212 @@ export const DesignSidebar: React.FC = () => {
               </div>
             )}
 
-            {/* Tall, Unobstructed Scrollable Material Cards OR Door Catalog Grid */}
+            {/* Stage 19: Interactive 3D IMZO Windows (Derazalar — 40 Models) Control Bar + Category Filters */}
+            {activeCategory === 'windows' && (
+              <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 space-y-2 shrink-0">
+                {activeWindowOpening && activeWindowModel ? (
+                  <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-2.5 space-y-2 shadow-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                            IMZO · {activeWindowModel.profileMaterial === 'thermal_aluminum' ? 'Termal Alyumin' : 'PVX'}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            {activeWindowOpening.width.toFixed(1)}×{activeWindowOpening.height.toFixed(1)} m
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                          {language === 'ru' ? activeWindowModel.nameRu : activeWindowModel.nameUz}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleWindowOpen(activeWindowOpening.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition shrink-0 cursor-pointer ${
+                          activeWindowIsOpen
+                            ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25'
+                            : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 border border-sky-500/35'
+                        }`}
+                      >
+                        <AppWindow className="w-3.5 h-3.5" />
+                        <span>
+                          {activeWindowIsOpen
+                            ? getTranslation(language, 'winToggleClose')
+                            : getTranslation(language, 'winToggleOpen')}
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* 5 Frame Colors (Oq, Yog'och, Qora, Kulrang, Bronza) */}
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800/80">
+                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                        {getTranslation(language, 'winFrameColorLabel')}
+                      </span>
+                      <div className="flex items-center gap-1 flex-wrap justify-end">
+                        {(Object.keys(WINDOW_FRAME_PALETTE) as WindowFrameColor[]).map((fc) => {
+                          const spec = WINDOW_FRAME_PALETTE[fc];
+                          return (
+                            <button
+                              key={fc}
+                              type="button"
+                              onClick={() => {
+                                setWindowFrameColor(activeWindowOpening.id, fc);
+                                showFeedback(
+                                  `${getTranslation(language, 'winFrameColorLabel')} ${
+                                    language === 'ru' ? spec.labelRu : spec.labelUz
+                                  }`,
+                                  2000
+                                );
+                              }}
+                              title={language === 'ru' ? spec.labelRu : spec.labelUz}
+                              className={`w-5 h-5 rounded-full border transition cursor-pointer ${
+                                activeWindowFrameColor === fc
+                                  ? 'ring-2 ring-cyan-500 scale-110 border-white'
+                                  : 'border-slate-300 dark:border-slate-600 hover:scale-105'
+                              }`}
+                              style={{ backgroundColor: spec.hex }}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Apply Single vs All Windows */}
+                    <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWindowModel(activeWindowOpening.id, activeWindowModel.id);
+                          showFeedback(
+                            language === 'uz'
+                              ? 'Tanlangan derazaga qo‘llandi!'
+                              : 'Применено к выбранному окну!',
+                            2200
+                          );
+                        }}
+                        className="py-1 px-2 rounded-lg bg-cyan-500/12 hover:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 text-[10px] font-bold transition truncate cursor-pointer"
+                      >
+                        {getTranslation(language, 'winApplySingle')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const count = applyWindowModelToAll(activeWindowModel.id);
+                          applyWindowFrameColorToAll(activeWindowFrameColor);
+                          showFeedback(
+                            language === 'uz'
+                              ? `${count} ta derazaga qo‘llandi!`
+                              : `Применено к ${count} окнам!`,
+                            2800
+                          );
+                        }}
+                        className="py-1 px-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[10px] font-bold transition truncate cursor-pointer"
+                      >
+                        {getTranslation(language, 'winApplyAll')}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                    {getTranslation(language, 'winNoWindowsInPlan')}
+                  </p>
+                )}
+
+                {/* 4 Architectural Window Group Filters */}
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: 'all', label: `${getTranslation(language, 'winCatAll')} (${WINDOWS_CATALOG.length})` },
+                      { id: 'standard', label: getTranslation(language, 'winCatStandard') },
+                      { id: 'panorama_slide', label: getTranslation(language, 'winCatPanorama') },
+                      { id: 'arch_decor', label: getTranslation(language, 'winCatArchDecor') },
+                      { id: 'profile_energy', label: getTranslation(language, 'winCatProfileEnergy') },
+                    ] as Array<{ id: 'all' | WindowCategory; label: string }>
+                  ).map((wc) => (
+                    <button
+                      key={wc.id}
+                      type="button"
+                      onClick={() => setWindowCategoryFilter(wc.id)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                        windowCategoryFilter === wc.id
+                          ? 'bg-cyan-500 text-white shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-cyan-500/40'
+                      }`}
+                    >
+                      {wc.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Tall, Unobstructed Scrollable Material Cards OR Door/Window Catalog Grids */}
             <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+              {activeCategory === 'windows' && (
+                <div className="space-y-2">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {getTranslation(language, 'winClickHint')}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {filteredWindows.map((win) => {
+                      const isCurrentWin = activeWindowModel?.id === win.id;
+                      const winPriceUsd = win.priceUzsPerSqm / Math.max(1, usdToUzsRate);
+                      const wName = language === 'ru' ? win.nameRu : win.nameUz;
+                      const wSub = language === 'ru' ? win.subtitleRu : win.subtitleUz;
+
+                      return (
+                        <div
+                          key={win.id}
+                          onClick={() => handleApplyWindowModel(win)}
+                          className={`group cursor-pointer rounded-xl p-2 border transition-all duration-150 flex flex-col gap-1.5 ${
+                            isCurrentWin
+                              ? 'bg-cyan-50 dark:bg-cyan-950/35 border-cyan-500/65 shadow-md shadow-cyan-500/10 ring-1 ring-cyan-500/30'
+                              : 'bg-white dark:bg-slate-950/60 hover:bg-slate-50 dark:hover:bg-slate-800/65 border-slate-200 dark:border-slate-800 hover:border-cyan-500/40'
+                          }`}
+                        >
+                          <div className="relative w-full aspect-[4/3] rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={win.thumbnailUrl}
+                              alt={wName}
+                              loading="lazy"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                            />
+                            <span className="absolute top-1.5 left-1.5 text-[8.5px] font-bold px-1.5 py-0.5 rounded bg-slate-900/75 text-white backdrop-blur-xs">
+                              {win.profileMaterial === 'thermal_aluminum' ? 'Alyumin' : 'PVX'} · {win.glazingLayers}x
+                            </span>
+                            {isCurrentWin && (
+                              <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-cyan-500 text-white flex items-center justify-center shadow">
+                                <Check className="w-3 h-3" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 space-y-0.5">
+                            <h4
+                              className="text-[11px] font-bold text-slate-900 dark:text-white leading-tight line-clamp-1 group-hover:text-cyan-600 dark:group-hover:text-cyan-300 transition"
+                              title={wName}
+                            >
+                              {wName}
+                            </h4>
+                            <p className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate">
+                              {wSub}
+                            </p>
+                            <div className="flex items-center gap-1 pt-0.5">
+                              <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">
+                                {formatPrice(winPriceUsd, currency, language, usdToUzsRate)}
+                              </span>
+                              <span className="text-[9px] text-slate-400">/ m²</span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {activeCategory === 'doors' && (
                 <div className="space-y-2">
                   <p className="text-[10px] text-slate-500 dark:text-slate-400">
@@ -1451,6 +1744,7 @@ export const DesignSidebar: React.FC = () => {
               )}
 
               {activeCategory !== 'doors' &&
+                activeCategory !== 'windows' &&
                 categoryMaterials.map((item) => {
                 const isCurrent = currentActiveMaterialId === item.id;
                 const displayName = materialNames[item.id]?.[language] || item.name;
@@ -1552,11 +1846,32 @@ export const DesignSidebar: React.FC = () => {
                             )}
                           </div>
                         )}
+                        {item.category === 'wallpanel' && (item.brand || item.thicknessMm) && (
+                          <div className="flex items-center flex-wrap gap-1 mt-1">
+                            {item.brand && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">
+                                {item.brand}
+                              </span>
+                            )}
+                            {item.thicknessMm && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80">
+                                {item.thicknessMm} mm
+                              </span>
+                            )}
+                            {item.dimensionsLabel && (
+                              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                                {item.dimensionsLabel}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <div className="flex items-center gap-1.5 mt-1">
                           <span className="text-xs font-mono text-amber-600 dark:text-amber-400 font-bold">
                             {formatPrice(item.pricePerUnit, currency, language, usdToUzsRate)}
                           </span>
-                          <span className="text-[10px] text-slate-400">/ {item.unit}</span>
+                          <span className="text-[10px] text-slate-400">
+                            / {item.category === 'wallpanel' ? (language === 'ru' ? 'шт' : 'dona') : item.unit}
+                          </span>
                           {item.isCustom && (
                             <span className="ml-auto text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
                               PBR
@@ -1918,7 +2233,61 @@ export const DesignSidebar: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Duplicate & Delete Buttons */}
+                {/* Duplicate & Delete Buttons + Stage 19 Cabinet Open/LED Controls */}
+                {(() => {
+                  const selCat = getFurnitureCatalogItem(selectedFurniture.catalogId);
+                  if (!selCat.cabinetConfig) return null;
+                  const isOpenCab = Boolean(selectedFurniture.doorsOpen3D);
+                  const isLedCab =
+                    selectedFurniture.ledOn3D ?? Boolean(selCat.cabinetConfig.hasLedBacklight);
+                  return (
+                    <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateFurniture(selectedFurniture.id, { doorsOpen3D: !isOpenCab })
+                        }
+                        className={`py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                          isOpenCab
+                            ? 'bg-emerald-500 text-white border-emerald-500 shadow-xs'
+                            : 'bg-cyan-500/12 hover:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border-cyan-500/35'
+                        }`}
+                      >
+                        {isOpenCab ? (
+                          <DoorClosed className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <DoorOpen className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span className="truncate">
+                          {isOpenCab
+                            ? getTranslation(language, 'cabDoorsClose')
+                            : getTranslation(language, 'cabDoorsOpen')}
+                        </span>
+                      </button>
+                      {selCat.cabinetConfig.hasLedBacklight && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateFurniture(selectedFurniture.id, { ledOn3D: !isLedCab })
+                          }
+                          className={`py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                            isLedCab
+                              ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/45'
+                              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">
+                            {isLedCab
+                              ? getTranslation(language, 'cabLedOn')
+                              : getTranslation(language, 'cabLedOff')}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 <div className="flex gap-2 pt-0.5">
                   <button
                     type="button"
@@ -1960,16 +2329,31 @@ export const DesignSidebar: React.FC = () => {
               ))}
             </div>
 
-            {/* Catalog List with "+ Place" Buttons */}
+            {/* Catalog List with "+ Place" Buttons (Real Photo Thumbnails for Shkaflar & Stenkalar) */}
             <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
               {filteredFurniture.map((item) => {
-                const displayName = furnitureNames[item.id]?.[language] || item.name;
+                const displayName =
+                  (language === 'ru' ? item.nameRu : item.nameUz) ||
+                  furnitureNames[item.id]?.[language] ||
+                  item.name;
 
                 return (
                   <div
                     key={item.id}
-                    className="rounded-xl p-3 bg-white dark:bg-slate-950/55 hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-slate-200 dark:border-slate-800/80 transition-all flex items-center justify-between gap-3 group shadow-2xs"
+                    className="rounded-xl p-2.5 bg-white dark:bg-slate-950/55 hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-slate-200 dark:border-slate-800/80 transition-all flex items-center justify-between gap-2.5 group shadow-2xs"
                   >
+                    {item.thumbnailUrl && (
+                      <div className="w-16 h-13 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shrink-0">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={item.thumbnailUrl}
+                          alt={displayName}
+                          loading="lazy"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                      </div>
+                    )}
+
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
                         <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-amber-600 dark:group-hover:text-amber-300 transition">
@@ -1986,10 +2370,12 @@ export const DesignSidebar: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        {item.dimensions.width}m × {item.dimensions.depth}m (H: {item.dimensions.height}m)
+                      <p className="text-[10.5px] text-slate-400 mt-0.5 truncate">
+                        {item.brand ? `${item.brand} · ` : ''}
+                        {item.dimensionsLabel ||
+                          `${item.dimensions.width}m × ${item.dimensions.depth}m (H: ${item.dimensions.height}m)`}
                       </p>
-                      <span className="text-xs font-mono text-amber-600 dark:text-amber-400 font-bold block mt-1">
+                      <span className="text-xs font-mono text-amber-600 dark:text-amber-400 font-bold block mt-0.5">
                         {formatPrice(item.price, currency, language, usdToUzsRate)}
                       </span>
                     </div>
@@ -1997,7 +2383,7 @@ export const DesignSidebar: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handlePlaceFurniture(item)}
-                      className="py-1.5 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5 transition shadow-xs shrink-0 cursor-pointer"
+                      className="py-1.5 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border border-amber-500/40 text-[11px] font-bold flex items-center gap-1 transition shadow-xs shrink-0 cursor-pointer"
                       title={getTranslation(language, 'placeItem')}
                     >
                       <Plus className="w-3.5 h-3.5" />

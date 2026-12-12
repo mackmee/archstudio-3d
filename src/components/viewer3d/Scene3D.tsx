@@ -3,10 +3,11 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import * as THREE from 'three';
 import { Canvas, useThree } from '@react-three/fiber';
-import { Sky, ContactShadows } from '@react-three/drei';
+import { Sky } from '@react-three/drei';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { calculateLighting } from '@/lib/lightingEngine';
 import { getRoomBoundingWalls } from '@/lib/wallGeometry';
+import { registerSceneInvalidator } from '@/lib/textures';
 import { WallMesh3D } from './WallMesh3D';
 import { CornerPillars3D } from './CornerPillars3D';
 import { FloorAndCeiling } from './FloorAndCeiling';
@@ -69,7 +70,7 @@ const DirectionalSunLight: React.FC<DirectionalSunLightProps> = ({
       shadow-camera-top={18}
       shadow-camera-bottom={-18}
       shadow-bias={-0.0004}
-      shadow-normalBias={0.03}
+      shadow-normalBias={0.035}
     />
   );
 };
@@ -82,16 +83,19 @@ interface CanvasSnapshotBridgeProps {
  * Exposes the active Three.js WebGL DOM canvas to Scene3D for clean snapshot capture.
  */
 const CanvasSnapshotBridge: React.FC<CanvasSnapshotBridgeProps> = ({ glCanvasRef }) => {
-  const { gl } = useThree();
+  const { gl, invalidate } = useThree();
 
   useEffect(() => {
     glCanvasRef.current = gl.domElement;
+    const unregister = registerSceneInvalidator(invalidate);
+
     return () => {
+      unregister();
       if (glCanvasRef.current === gl.domElement) {
         glCanvasRef.current = null;
       }
     };
-  }, [gl, glCanvasRef]);
+  }, [gl, glCanvasRef, invalidate]);
 
   return null;
 };
@@ -324,6 +328,11 @@ export const Scene3D: React.FC = () => {
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.08,
           }}
+          onCreated={({ gl: renderer }) => {
+            // Stage 18 Bug Fix #2: Ensure real-time PCFSoftShadowMap updates cleanly every frame with zero smearing
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.autoUpdate = true;
+          }}
           onPointerMissed={() => setSelected3DTarget(null)}
           className="block w-full h-full outline-none"
         >
@@ -437,15 +446,6 @@ export const Scene3D: React.FC = () => {
         {furniture.map((item) => (
           <FurnitureMesh3D key={item.id} item={item} />
         ))}
-
-        {/* Soft Ambient Contact Shadows at Floor Level (Slightly above floor y=0.005) */}
-        <ContactShadows
-          position={[bounds.centerX, 0.005, bounds.centerZ]}
-          opacity={darkStudioMode ? 0.72 : lighting.contactShadowOpacity}
-          scale={Math.max(bounds.width, bounds.depth) * 1.3}
-          blur={2.0}
-          far={8}
-        />
 
         {/* Studio Post-Processing: N8AO Deep Corner Shadows + Selective Warm Bloom */}
         <PostProcessingEffects enabled={highQualityPostProcessing} />

@@ -8,6 +8,8 @@ import { distance } from '@/lib/geometry';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { getMaterialById, DEFAULT_WALL_MATERIAL_ID } from '@/data/materials';
 import { usePbrMaterialMaps } from '@/lib/textures';
+import { resolveWallSides } from '@/lib/wallSideResolver';
+import { DoorMesh3D } from './DoorMesh3D';
 
 interface WallMesh3DProps {
   wall: Wall;
@@ -39,8 +41,14 @@ export const WallMesh3D: React.FC<WallMesh3DProps> = ({
     setSelectedId,
     view3dSettings,
     rooms,
+    walls: allWalls,
     customMaterials,
   } = useFloorplanStore();
+
+  const isExteriorWall = useMemo(
+    () => resolveWallSides(wall, rooms, allWalls, 'uz').isExterior,
+    [wall, rooms, allWalls]
+  );
 
   const isWallSelected = selected3DTarget?.type === 'wall' && selected3DTarget.id === wall.id;
   const selectedSide = isWallSelected ? selected3DTarget?.side || 'both' : null;
@@ -279,15 +287,17 @@ export const WallMesh3D: React.FC<WallMesh3DProps> = ({
         return (
           <React.Fragment key={op.id}>
             {op.type === 'door' ? (
-              <Door3D
-                openingId={op.id}
+              <DoorMesh3D
+                opening={op}
                 x={op.uCenter}
                 worldX={doorWorldX}
                 worldZ={doorWorldZ}
                 width={op.effWidth}
                 height={op.height}
                 wallThickness={wall.thickness}
-                flip={Boolean(op.flip)}
+                isExteriorWall={isExteriorWall}
+                matA={matA}
+                matB={matB}
                 opacity={wallOpacity}
                 cameraMode={view3dSettings.cameraMode}
               />
@@ -598,208 +608,6 @@ const WallSegmentMesh: React.FC<WallSegmentMeshProps> = ({
           />
         </mesh>
       )}
-    </group>
-  );
-};
-
-// -------------------------------------------------------------
-// 3D Interactive Animated Door Component with Casings (Nalichnik)
-// -------------------------------------------------------------
-interface Door3DProps {
-  openingId: string;
-  x: number;
-  worldX: number;
-  worldZ: number;
-  width: number;
-  height: number;
-  wallThickness: number;
-  flip: boolean;
-  opacity?: number;
-  cameraMode: 'orbit' | 'walkthrough';
-}
-
-const Door3D: React.FC<Door3DProps> = ({
-  openingId,
-  x,
-  worldX,
-  worldZ,
-  width,
-  height,
-  wallThickness,
-  flip,
-  opacity = 1.0,
-  cameraMode,
-}) => {
-  const isOpen = useFloorplanStore((s) => Boolean(s.openDoors[openingId]));
-  const toggleDoorOpen = useFloorplanStore((s) => s.toggleDoorOpen);
-  const setDoorOpen = useFloorplanStore((s) => s.setDoorOpen);
-
-  const [hovered, setHovered] = useState(false);
-  const doorPivotRef = useRef<THREE.Group | null>(null);
-  const currentAngleRef = useRef(0);
-
-  const frameThickness = 0.04;
-  const frameDepth = wallThickness + 0.02;
-  const doorWidth = width - frameThickness * 2;
-  const doorHeight = height - frameThickness;
-  const doorThick = 0.04;
-
-  const openAngle = flip ? -(85 * Math.PI) / 180 : (85 * Math.PI) / 180;
-  const hingeX = flip ? width / 2 - frameThickness : -width / 2 + frameThickness;
-
-  // Smooth hinge swing animation + automatic proximity opening in Walkthrough mode
-  useFrame((state) => {
-    if (cameraMode === 'walkthrough' && !isOpen) {
-      const cam = state.camera.position;
-      const distXZ = Math.hypot(cam.x - worldX, cam.z - worldZ);
-      if (distXZ < 1.4) {
-        setDoorOpen(openingId, true);
-      }
-    }
-
-    const targetAngle = isOpen ? openAngle : 0;
-    if (doorPivotRef.current && Math.abs(currentAngleRef.current - targetAngle) > 0.002) {
-      currentAngleRef.current = THREE.MathUtils.lerp(currentAngleRef.current, targetAngle, 0.14);
-      doorPivotRef.current.rotation.y = currentAngleRef.current;
-    }
-  });
-
-  // Casing trim profile (Nalichnik) with 2.5mm offset to prevent z-fighting
-  const casingWidth = 0.06; // 6cm
-  const casingThickness = 0.012; // 1.2cm
-  const casingZOffset = wallThickness / 2 + 0.0025; // 2.5mm offset away from wall
-
-  return (
-    <group position={[x, 0, 0]}>
-      {/* 1. Door Frame Jambs & Header */}
-      <mesh
-        position={[-width / 2 + frameThickness / 2, height / 2, 0]}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[frameThickness, height, frameDepth]} />
-        <meshStandardMaterial
-          color="#1e293b"
-          roughness={0.5}
-          transparent={opacity < 0.98}
-          opacity={opacity}
-        />
-      </mesh>
-
-      <mesh
-        position={[width / 2 - frameThickness / 2, height / 2, 0]}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[frameThickness, height, frameDepth]} />
-        <meshStandardMaterial
-          color="#1e293b"
-          roughness={0.5}
-          transparent={opacity < 0.98}
-          opacity={opacity}
-        />
-      </mesh>
-
-      <mesh
-        position={[0, height - frameThickness / 2, 0]}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[width, frameThickness, frameDepth]} />
-        <meshStandardMaterial
-          color="#1e293b"
-          roughness={0.5}
-          transparent={opacity < 0.98}
-          opacity={opacity}
-        />
-      </mesh>
-
-      {/* 2. Side A Casing (Nalichnik +Z) */}
-      <group position={[0, 0, casingZOffset]}>
-        <mesh position={[-width / 2 - casingWidth / 2 + 0.005, height / 2, casingThickness / 2]}>
-          <boxGeometry args={[casingWidth, height, casingThickness]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.45} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-        <mesh position={[width / 2 + casingWidth / 2 - 0.005, height / 2, casingThickness / 2]}>
-          <boxGeometry args={[casingWidth, height, casingThickness]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.45} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-        <mesh position={[0, height + casingWidth / 2 - 0.005, casingThickness / 2]}>
-          <boxGeometry args={[width + casingWidth * 2 - 0.01, casingWidth, casingThickness]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.45} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-      </group>
-
-      {/* 3. Side B Casing (Nalichnik -Z) */}
-      <group position={[0, 0, -casingZOffset]}>
-        <mesh position={[-width / 2 - casingWidth / 2 + 0.005, height / 2, -casingThickness / 2]}>
-          <boxGeometry args={[casingWidth, height, casingThickness]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.45} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-        <mesh position={[width / 2 + casingWidth / 2 - 0.005, height / 2, -casingThickness / 2]}>
-          <boxGeometry args={[casingWidth, height, casingThickness]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.45} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-        <mesh position={[0, height + casingWidth / 2 - 0.005, -casingThickness / 2]}>
-          <boxGeometry args={[width + casingWidth * 2 - 0.01, casingWidth, casingThickness]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.45} transparent={opacity < 0.98} opacity={opacity} />
-        </mesh>
-      </group>
-
-      {/* 4. Interactive Animated Door Leaf with Pivot Hinge */}
-      <group ref={doorPivotRef} position={[hingeX, 0, 0]}>
-        <mesh
-          position={[flip ? -doorWidth / 2 : doorWidth / 2, doorHeight / 2, 0]}
-          castShadow
-          receiveShadow
-          onPointerOver={(e) => {
-            e.stopPropagation();
-            setHovered(true);
-            document.body.style.cursor = 'pointer';
-          }}
-          onPointerOut={(e) => {
-            e.stopPropagation();
-            setHovered(false);
-            document.body.style.cursor = 'auto';
-          }}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleDoorOpen(openingId);
-          }}
-        >
-          <boxGeometry args={[doorWidth, doorHeight, doorThick]} />
-          <meshStandardMaterial
-            color="#5a3820"
-            roughness={0.42}
-            metalness={0.08}
-            emissive={hovered ? new THREE.Color('#38bdf8') : new THREE.Color(0)}
-            emissiveIntensity={hovered ? 0.28 : 0}
-            transparent={opacity < 0.98}
-            opacity={opacity}
-          />
-        </mesh>
-
-        {/* Dual Brushed Brass Door Handles (+Z and -Z faces) */}
-        {[doorThick / 2 + 0.022, -(doorThick / 2 + 0.022)].map((hz, hi) => (
-          <mesh
-            key={`handle-${hi}`}
-            position={[
-              flip ? -doorWidth + 0.08 : doorWidth - 0.08,
-              0.96,
-              hz,
-            ]}
-            rotation={[0, 0, Math.PI / 2]}
-            castShadow
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleDoorOpen(openingId);
-            }}
-          >
-            <cylinderGeometry args={[0.01, 0.01, 0.11, 12]} />
-            <meshStandardMaterial color="#d4af37" metalness={0.88} roughness={0.22} />
-          </mesh>
-        ))}
-      </group>
     </group>
   );
 };

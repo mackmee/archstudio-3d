@@ -37,7 +37,7 @@ const MIN_SCALE = 0.4;
 const MAX_SCALE = 2.5;
 
 export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
-  const { camera, gl } = useThree();
+  const { camera, gl, invalidate } = useThree();
   const {
     selected3DTarget,
     setSelected3DTarget,
@@ -78,12 +78,15 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
     [item.catalogId]
   );
 
-  // Stage 16: Ceiling-mounted lights snap cleanly to ceilingHeight; wall items use defaultElevation if y === 0
+  // Stage 16 + Stage 18: Ceiling lights snap to ceilingHeight; wall items use defaultElevation;
+  // floor items sit strictly at y = 0.002m above y = 0.0 floor polygons to prevent z-fighting & shadow smearing!
   const effectiveMountY =
     catalogItem.mountType === 'ceiling'
       ? ceilingHeight
       : catalogItem.mountType === 'wall' && item.position[1] === 0
       ? catalogItem.defaultElevation ?? 1.45
+      : item.position[1] === 0
+      ? 0.002
       : item.position[1];
 
   const resolvedGlbUrl = useMemo(() => {
@@ -190,6 +193,7 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
             Number(nextZ.toFixed(3)),
           ],
         });
+        invalidate();
       } else if (mode === 'scale') {
         const dx = hit.x - current.position[0];
         const dz = hit.z - current.position[2];
@@ -200,6 +204,7 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
         updateFurniture(current.id, {
           scale: Number(clampedScale.toFixed(2)),
         });
+        invalidate();
       }
     };
 
@@ -223,7 +228,7 @@ export const FurnitureMesh3D: React.FC<FurnitureMesh3DProps> = ({ item }) => {
         document.body.style.cursor = 'auto';
       }
     };
-  }, [camera, gl, setIsDraggingFurniture3D, updateFurniture]);
+  }, [camera, gl, invalidate, setIsDraggingFurniture3D, updateFurniture]);
 
   // Keyboard shortcuts when selected: R rotates cleanly in 15° increments, Delete removes
   useEffect(() => {

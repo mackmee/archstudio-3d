@@ -8,6 +8,7 @@ import {
   BimConstructionScope,
 } from '@/types/floorplan';
 import { getMaterialById, DEFAULT_WALL_MATERIAL_ID, FlooringCategory } from '@/data/materials';
+import { getDoorById, formatDoorSizeMm } from '@/data/doorsCatalog';
 import { getFurnitureCatalogItem } from '@/data/furniture';
 import { distance } from '@/lib/geometry';
 import {
@@ -1197,27 +1198,186 @@ export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeof
   // =========================================================================
   const openingsRoofItems: BimTakeoffLineItem[] = [];
   if (doorOpenings.length > 0) {
-    const pDoor = resolvePrice('srn_doors', 165);
+    const USD_TO_UZS_STD = 12800;
+    let standardFrameCount = 0;
+    let hiddenBoxCount = 0;
+    let interiorHardwareCount = 0;
+    let entranceCount = 0;
+
+    // Group placed doors by their exact catalog model ID (real MAFF & Entrance UZS prices!)
+    const doorGroups = new Map<
+      string,
+      { door: ReturnType<typeof getDoorById>; count: number; isExterior: boolean }
+    >();
+
+    for (const dOp of doorOpenings) {
+      const isExt = exteriorWallIds.has(dOp.wallId);
+      const model = getDoorById(dOp.doorModelId, isExt);
+      const existing = doorGroups.get(model.id);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        doorGroups.set(model.id, { door: model, count: 1, isExterior: isExt });
+      }
+
+      if (model.doorType === 'entrance') {
+        entranceCount += 1;
+      } else if (model.doorType === 'hidden') {
+        hiddenBoxCount += 1;
+        interiorHardwareCount += 1;
+      } else {
+        standardFrameCount += 1;
+        interiorHardwareCount += 1;
+      }
+    }
+
+    let doorSeq = 1;
+    doorGroups.forEach(({ door, count }) => {
+      const seqStr = String(doorSeq++).padStart(2, '0');
+      const priceKey = `srn_door_model_${door.id}`;
+      const catalogUsd = roundQty(door.priceUzs / USD_TO_UZS_STD, 2);
+      const unitUsd = resolvePrice(priceKey, catalogUsd);
+      const sizeStr = formatDoorSizeMm(door);
+
+      openingsRoofItems.push({
+        id: priceKey,
+        priceKey,
+        srnCode: `SRN 4.02.10-${seqStr}`,
+        assemblyGroup: 'openings_roof',
+        nameUz: `Eshik polotnosi: ${door.nameUz} (${door.brand})`,
+        nameRu: `Дверное полотно: ${door.nameRu} (${door.brand})`,
+        layerDetailUz: `${sizeStr} · ${door.country} · ${
+          door.doorType === 'entrance'
+            ? 'Kirish termo-eshigi (korobkasi bilan)'
+            : door.doorType === 'hidden'
+            ? 'Yashirin (Invisible) eshik polotnosi'
+            : door.doorType === 'glazed'
+            ? 'Oynali ichki eshik polotnosi'
+            : 'Yopiq ichki eshik polotnosi'
+        }`,
+        layerDetailRu: `${sizeStr} · ${door.country} · ${
+          door.doorType === 'entrance'
+            ? 'Входная термодверь (в сборе)'
+            : door.doorType === 'hidden'
+            ? 'Полотно скрытой двери (Invisible)'
+            : door.doorType === 'glazed'
+            ? 'Остеклённое межкомнатное полотно'
+            : 'Глухое межкомнатное полотно'
+        }`,
+        homeownerNameUz: `${door.nameUz} (${door.brand})`,
+        homeownerNameRu: `${door.nameRu} (${door.brand})`,
+        homeownerNoteUz: `${sizeStr} · 3D dizaynda tanlangan real eshik modeli`,
+        homeownerNoteRu: `${sizeStr} · выбранная модель двери в 3D`,
+        netQty: count,
+        wastePct: 0,
+        grossQty: count,
+        unitUz: 'dona',
+        unitRu: 'шт',
+        unitPriceUsd: unitUsd,
+        totalCostUsd: roundQty(count * unitUsd, 2),
+      });
+    });
+
+    // Companion Line A: Standard Korobka + Nalichnik Set (for solid/glazed interior doors)
+    if (standardFrameCount > 0) {
+      const pFrame = resolvePrice('srn_door_frame_set', 33);
+      openingsRoofItems.push({
+        id: 'srn_door_frame_set',
+        priceKey: 'srn_door_frame_set',
+        srnCode: 'SRN 4.02.10-50',
+        assemblyGroup: 'openings_roof',
+        nameUz: 'Korobka + Nalichnik to‘plami (Teleskopik)',
+        nameRu: 'Комплект коробки и телескопических наличников',
+        layerDetailUz: 'Har bir standart/oynali ichki eshik uchun (2 tomonlama nalichnik)',
+        layerDetailRu: 'Для каждой стандартной/остеклённой двери (двусторонние наличники)',
+        homeownerNameUz: 'Eshik korobkasi va nalichniklari',
+        homeownerNameRu: 'Коробка и наличники для дверей',
+        homeownerNoteUz: 'Ichki eshiklarni devorga chiroyli romlab o‘rnatish uchun',
+        homeownerNoteRu: 'Для аккуратного обрамления проёмов с обеих сторон',
+        netQty: standardFrameCount,
+        wastePct: 0,
+        grossQty: standardFrameCount,
+        unitUz: 'to‘plam',
+        unitRu: 'компл',
+        unitPriceUsd: pFrame,
+        totalCostUsd: roundQty(standardFrameCount * pFrame, 2),
+      });
+    }
+
+    // Companion Line B: Hidden Aluminum Box for Invisible Doors
+    if (hiddenBoxCount > 0) {
+      const pHiddenBox = resolvePrice('srn_door_hidden_box', 115);
+      openingsRoofItems.push({
+        id: 'srn_door_hidden_box',
+        priceKey: 'srn_door_hidden_box',
+        srnCode: 'SRN 4.02.10-51',
+        assemblyGroup: 'openings_roof',
+        nameUz: 'Yashirin alyuminiy korobka (Invisible Box)',
+        nameRu: 'Скрытый алюминиевый короб (Invisible Box)',
+        layerDetailUz: 'Anodlangan alyuminiy profil + yashirin 3D petlyalar o‘rni',
+        layerDetailRu: 'Анодированный алюминиевый профиль под отделку вровень со стеной',
+        homeownerNameUz: 'Yashirin eshik alyuminiy korobkasi',
+        homeownerNameRu: 'Скрытый алюминиевый короб (Invisible)',
+        homeownerNoteUz: 'Devor bilan tekis turadigan yashirin eshiklar uchun maxsus rom',
+        homeownerNoteRu: 'Специальный скрытый короб для дверей в уровень со стеной',
+        netQty: hiddenBoxCount,
+        wastePct: 0,
+        grossQty: hiddenBoxCount,
+        unitUz: 'to‘plam',
+        unitRu: 'компл',
+        unitPriceUsd: pHiddenBox,
+        totalCostUsd: roundQty(hiddenBoxCount * pHiddenBox, 2),
+      });
+    }
+
+    // Companion Line C: Door Hardware Set (Handles, Magnetic Lock, Hinges)
+    if (interiorHardwareCount > 0) {
+      const pHardware = resolvePrice('srn_door_hardware_set', 24);
+      openingsRoofItems.push({
+        id: 'srn_door_hardware_set',
+        priceKey: 'srn_door_hardware_set',
+        srnCode: 'SRN 4.02.10-52',
+        assemblyGroup: 'openings_roof',
+        nameUz: 'Furnitura to‘plami (Tutqich, magnit qulf, petlyalar)',
+        nameRu: 'Комплект фурнитуры (Ручка, магнитный замок, петли)',
+        layerDetailUz: '2 tomonlama tutqich + shovqinsiz magnit mexanizm + 3 dona petlya',
+        layerDetailRu: 'Двусторонняя ручка + бесшумный магнитный замок + 3 петли',
+        homeownerNameUz: 'Eshik tutqichi, qulfi va petlyalari',
+        homeownerNameRu: 'Ручки, замки и петли для дверей',
+        homeownerNoteUz: 'Har bir ichki eshik uchun to‘liq sifatli furnitura to‘plami',
+        homeownerNoteRu: 'Полный комплект ручек, магнитных замков и петель',
+        netQty: interiorHardwareCount,
+        wastePct: 0,
+        grossQty: interiorHardwareCount,
+        unitUz: 'to‘plam',
+        unitRu: 'компл',
+        unitPriceUsd: pHardware,
+        totalCostUsd: roundQty(interiorHardwareCount * pHardware, 2),
+      });
+    }
+
+    // Companion Line D: Door Installation Work (Montaj + Penopolietilen ko'pik)
+    const pInstall = resolvePrice('srn_door_installation', entranceCount > 0 ? 32 : 28);
     openingsRoofItems.push({
-      id: 'srn_doors',
-      priceKey: 'srn_doors',
-      srnCode: 'SRN 4.02.10-01',
+      id: 'srn_door_installation',
+      priceKey: 'srn_door_installation',
+      srnCode: 'SRN 4.02.10-53',
       assemblyGroup: 'openings_roof',
-      nameUz: 'Kirish va xonalararo eshik bloklari',
-      nameRu: 'Входные и межкомнатные дверные блоки',
-      layerDetailUz: 'Korobka, nalichnik va furnitura to‘plami',
-      layerDetailRu: 'Коробка, наличники и фурнитура в сборе',
-      homeownerNameUz: 'Kirish va ichki eshiklar (to‘plam)',
-      homeownerNameRu: 'Входные и межкомнатные двери',
-      homeownerNoteUz: 'Chizmadagi barcha eshiklar (tutqich va korobkasi bilan)',
-      homeownerNoteRu: 'Все двери по плану (включая коробку и ручки)',
+      nameUz: 'Eshik bloklarini o‘rnatish ishi (Montaj + ko‘pik)',
+      nameRu: 'Монтаж дверных блоков (с пеной и регулировкой)',
+      layerDetailUz: `${doorOpenings.length} ta eshik o‘rnatish, qulf kesish va sozlash`,
+      layerDetailRu: `Установка ${doorOpenings.length} дверей, врезка фурнитуры и регулировка`,
+      homeownerNameUz: 'Eshiklarni o‘rnatish usta xizmati',
+      homeownerNameRu: 'Установка (монтаж) дверей под ключ',
+      homeownerNoteUz: 'Montaj ko‘pigi, qulf o‘yish va to‘liq sozlash bilan birga',
+      homeownerNoteRu: 'Включая монтажную пену, врезку ручек и точную регулировку',
       netQty: doorOpenings.length,
       wastePct: 0,
       grossQty: doorOpenings.length,
       unitUz: 'dona',
       unitRu: 'шт',
-      unitPriceUsd: pDoor,
-      totalCostUsd: roundQty(doorOpenings.length * pDoor, 2),
+      unitPriceUsd: pInstall,
+      totalCostUsd: roundQty(doorOpenings.length * pInstall, 2),
     });
   }
 

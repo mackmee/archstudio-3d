@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo, useEffect } from 'react';
+import React, { useMemo, useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { useThree } from '@react-three/fiber';
 import { Wall, Room, Opening, Point2D } from '@/types/floorplan';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { getMaterialById, MaterialItem } from '@/data/materials';
@@ -47,11 +48,22 @@ const RoomFloorMesh3D: React.FC<RoomFloorMesh3DProps> = React.memo(
     onSelectRoomFloor,
     onFloorTeleport,
   }) => {
+    const { invalidate } = useThree();
+    const matRef = useRef<THREE.MeshStandardMaterial | null>(null);
     const tileW = Math.max(0.2, material.tileSizeMeters || 1.0);
     const tileH = Math.max(0.2, material.tileHeightMeters || tileW);
 
     // Request 1x1 repeat on the texture itself; exact world-scale tiling is baked into geometry UVs
     const pbr = usePbrMaterialMaps(material, tileW, tileH);
+
+    // Stage 18 Bug Fix #1: Explicitly recompile material shader & trigger immediate frame render
+    // whenever map transitions between null <-> Texture or when swapping floor materials!
+    useEffect(() => {
+      if (matRef.current) {
+        matRef.current.needsUpdate = true;
+      }
+      invalidate();
+    }, [pbr.map, pbr.normalMap, pbr.bumpMap, pbr.roughnessMap, pbr.isRealPbr, material.id, invalidate]);
 
     // Build ShapeGeometry with exact real-world meter planar UVs (zero distortion on concave/L/C rooms)
     const { geometry, outlineGeometry } = useMemo(() => {
@@ -80,7 +92,7 @@ const RoomFloorMesh3D: React.FC<RoomFloorMesh3DProps> = React.memo(
       geom.computeVertexNormals();
 
       // Outline geometry in world XZ for selected room floor highlight
-      const pts3 = polygon.map((p) => new THREE.Vector3(p.x, 0.008, p.y));
+      const pts3 = polygon.map((p) => new THREE.Vector3(p.x, 0.004, p.y));
       if (pts3.length > 0) pts3.push(pts3[0].clone());
       const lineGeom = new THREE.BufferGeometry().setFromPoints(pts3);
 
@@ -105,8 +117,9 @@ const RoomFloorMesh3D: React.FC<RoomFloorMesh3DProps> = React.memo(
         <mesh
           geometry={geometry}
           rotation={[-Math.PI / 2, 0, 0]}
-          position={[0, 0.0015, 0]}
+          position={[0, 0.0, 0]}
           receiveShadow
+          castShadow={false}
           onClick={(e) => {
             e.stopPropagation();
             if (isWalkthrough && e.shiftKey && onFloorTeleport) {
@@ -123,12 +136,13 @@ const RoomFloorMesh3D: React.FC<RoomFloorMesh3DProps> = React.memo(
           }}
         >
           <meshStandardMaterial
+            ref={matRef}
             map={pbr.map}
             normalMap={pbr.normalMap}
             bumpMap={pbr.bumpMap}
             bumpScale={pbr.bumpScale}
             roughnessMap={pbr.roughnessMap}
-            color={pbr.isRealPbr ? '#ffffff' : material.color}
+            color={pbr.isRealPbr && pbr.map ? '#ffffff' : material.color}
             roughness={pbr.roughnessMap ? 1.0 : material.roughness}
             metalness={material.metalness}
             emissive={isSelected ? new THREE.Color('#0284c7') : new THREE.Color(0)}
@@ -242,14 +256,29 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
   );
   const ceilPbr = usePbrMaterialMaps(ceilMat, bounds.width, bounds.depth);
 
+  const { invalidate } = useThree();
+  const fallbackFloorMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const ceilMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+
   const hasPerRoomFloors = renderableRoomFloors.length > 0;
+
+  useEffect(() => {
+    if (fallbackFloorMatRef.current) fallbackFloorMatRef.current.needsUpdate = true;
+    invalidate();
+  }, [floorPbr.map, floorPbr.isRealPbr, floorMaterialId, invalidate]);
+
+  useEffect(() => {
+    if (ceilMatRef.current) ceilMatRef.current.needsUpdate = true;
+    invalidate();
+  }, [ceilPbr.map, ceilPbr.isRealPbr, ceilingMaterialId, invalidate]);
 
   return (
     <group>
-      {/* 1. Structural Base Concrete Sub-Slab (Top at y=-0.004m when per-room floors exist, else fallback full floor) */}
+      {/* 1. Structural Base Concrete Sub-Slab (Top strictly at y=-0.015m when per-room floors exist -> zero z-fighting) */}
       <mesh
-        position={[bounds.centerX, hasPerRoomFloors ? -0.079 : -0.075, bounds.centerZ]}
+        position={[bounds.centerX, hasPerRoomFloors ? -0.09 : -0.075, bounds.centerZ]}
         receiveShadow
+        castShadow={false}
         onClick={(e) => {
           e.stopPropagation();
           if (isWalkthrough && e.shiftKey && onFloorTeleport) {
@@ -276,12 +305,13 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
           />
         ) : (
           <meshStandardMaterial
+            ref={fallbackFloorMatRef}
             map={floorPbr.map}
             normalMap={floorPbr.normalMap}
             bumpMap={floorPbr.bumpMap}
             bumpScale={pbrFallbackBump(floorPbr.bumpScale)}
             roughnessMap={floorPbr.roughnessMap}
-            color={floorPbr.isRealPbr ? '#ffffff' : floorMat.color}
+            color={floorPbr.isRealPbr && floorPbr.map ? '#ffffff' : floorMat.color}
             roughness={floorPbr.roughnessMap ? 1.0 : floorMat.roughness}
             metalness={floorMat.metalness}
             emissive={isGlobalFloorSelected ? new THREE.Color('#0284c7') : new THREE.Color(0)}
@@ -290,7 +320,7 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
         )}
       </mesh>
 
-      {/* 1.5 Independent Per-Room 3D Floor Polygons */}
+      {/* 1.5 Independent Per-Room 3D Floor Polygons (Stable key={room.id} for zero-flash instant swapping!) */}
       {renderableRoomFloors.map((room) => {
         const roomMatId = room.floorMaterialId || floorMaterialId;
         const roomMat = getMaterialById(roomMatId);
@@ -299,7 +329,7 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
 
         return (
           <RoomFloorMesh3D
-            key={`${room.id}_${roomMatId}`}
+            key={room.id}
             room={room}
             polygon={room.polygon!}
             material={roomMat}
@@ -317,12 +347,12 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
       {doorThresholds.map((tr) => (
         <mesh
           key={`threshold_${tr.openingId}`}
-          position={[tr.centerX, 0.0045, tr.centerZ]}
+          position={[tr.centerX, 0.003, tr.centerZ]}
           rotation={[0, -tr.angleRad, 0]}
           receiveShadow
-          castShadow
+          castShadow={false}
         >
-          <boxGeometry args={[Math.max(0.55, tr.width - 0.04), 0.006, 0.042]} />
+          <boxGeometry args={[Math.max(0.55, tr.width - 0.04), 0.005, 0.042]} />
           <meshStandardMaterial
             color="#c7b299"
             roughness={0.32}
@@ -344,10 +374,11 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
         >
           <boxGeometry args={[bounds.width, 0.1, bounds.depth]} />
           <meshStandardMaterial
+            ref={ceilMatRef}
             map={ceilPbr.map}
             normalMap={ceilPbr.normalMap}
             roughnessMap={ceilPbr.roughnessMap}
-            color={ceilPbr.isRealPbr ? '#ffffff' : ceilMat.color}
+            color={ceilPbr.isRealPbr && ceilPbr.map ? '#ffffff' : ceilMat.color}
             roughness={ceilPbr.roughnessMap ? 1.0 : ceilMat.roughness}
             metalness={ceilMat.metalness}
             emissive={isCeilingSelected ? new THREE.Color('#0284c7') : new THREE.Color(0)}

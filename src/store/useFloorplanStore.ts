@@ -41,6 +41,7 @@ import {
   MaterialItem,
   syncCustomMaterialsRegistry,
 } from '@/data/materials';
+import { DoorHandleFinish } from '@/data/doorsCatalog';
 import {
   COLOR_PALETTES,
   getDesignStyleById,
@@ -145,6 +146,11 @@ interface FloorplanStore extends ProjectState {
   openDoors: Record<string, boolean>;
   toggleDoorOpen: (openingId: string) => void;
   setDoorOpen: (openingId: string, isOpen: boolean) => void;
+  // Stage 18: Interactive 3D Door Catalog Actions
+  setDoorModel: (openingId: string, doorModelId: string) => void;
+  applyDoorModelToAllInteriorDoors: (doorModelId: string) => number;
+  setDoorHandleFinish: (openingId: string, finish: DoorHandleFinish) => void;
+  applyDoorHandleFinishToAll: (finish: DoorHandleFinish) => void;
   setSelected3DTarget: (target: Selected3DTarget | null) => void;
   applyMaterialToRoom: (roomId: string, materialId: string) => number;
 
@@ -910,6 +916,62 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
       set((state) => ({
         floorMaterialId: materialId,
         rooms: state.rooms.map((r) => ({ ...r, floorMaterialId: materialId })),
+      }));
+    },
+
+    // Stage 18: Interactive 3D Door Catalog Actions
+    setDoorModel: (openingId, doorModelId) => {
+      pushHistory();
+      set((state) => ({
+        openings: state.openings.map((o) =>
+          o.id === openingId && o.type === 'door' ? { ...o, doorModelId } : o
+        ),
+      }));
+    },
+
+    applyDoorModelToAllInteriorDoors: (doorModelId) => {
+      pushHistory();
+      const { walls, openings } = get();
+      const exteriorWallIds = classifyExteriorWalls(walls);
+
+      let updatedCount = 0;
+      const nextOpenings = openings.map((o) => {
+        if (o.type !== 'door') return o;
+        if (exteriorWallIds.has(o.wallId)) return o;
+        updatedCount++;
+        return { ...o, doorModelId };
+      });
+
+      // Fallback if all walls classified as exterior (e.g. single-room sketch)
+      if (updatedCount === 0) {
+        const allUpdated = openings.map((o) => {
+          if (o.type !== 'door') return o;
+          updatedCount++;
+          return { ...o, doorModelId };
+        });
+        set({ openings: allUpdated });
+        return updatedCount;
+      }
+
+      set({ openings: nextOpenings });
+      return updatedCount;
+    },
+
+    setDoorHandleFinish: (openingId, finish) => {
+      pushHistory();
+      set((state) => ({
+        openings: state.openings.map((o) =>
+          o.id === openingId && o.type === 'door' ? { ...o, handleFinish: finish } : o
+        ),
+      }));
+    },
+
+    applyDoorHandleFinishToAll: (finish) => {
+      pushHistory();
+      set((state) => ({
+        openings: state.openings.map((o) =>
+          o.type === 'door' ? { ...o, handleFinish: finish } : o
+        ),
       }));
     },
 

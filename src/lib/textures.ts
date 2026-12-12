@@ -8,12 +8,32 @@ import { buildEmbossedBumpCanvas } from '@/lib/seamlessTexture';
 const baseTextureCache = new Map<string, THREE.CanvasTexture>();
 
 // Bounded LRU caches for loaded PBR Image textures & generated embossed bump textures
-// Prevents GPU memory bloat when users rapidly browse 70+ wallpapers!
-const MAX_CACHED_IMAGE_TEXTURES = 32;
-const MAX_CACHED_BUMP_TEXTURES = 32;
+// Prevents GPU memory bloat when users rapidly browse 70+ wallpapers, 140+ floors & 76 doors!
+const MAX_CACHED_IMAGE_TEXTURES = 64;
+const MAX_CACHED_BUMP_TEXTURES = 40;
 const imageTextureCache = new Map<string, Promise<THREE.Texture>>();
 const resolvedImageTextures = new Map<string, THREE.Texture>();
 const generatedBumpCache = new Map<string, THREE.CanvasTexture>();
+
+// Global R3F scene invalidator bridge so async texture loads always trigger an instant frame render
+const sceneInvalidators = new Set<() => void>();
+
+export function registerSceneInvalidator(fn: () => void): () => void {
+  sceneInvalidators.add(fn);
+  return () => {
+    sceneInvalidators.delete(fn);
+  };
+}
+
+export function triggerSceneInvalidate(): void {
+  sceneInvalidators.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // Ignore disposed canvas invalidators
+    }
+  });
+}
 
 function touchLru<K, V extends THREE.Texture>(map: Map<K, V>, key: K, maxSize: number): V | undefined {
   const val = map.get(key);
@@ -64,7 +84,17 @@ export function resolveRenderableTextureUrl(url: string): string {
   return url;
 }
 
-function loadImageTexture(url: string, isSRGB: boolean): Promise<THREE.Texture> {
+function getCachedImageTextureSync(url: string | undefined, isSRGB: boolean): THREE.Texture | null {
+  if (!url) return null;
+  const safeUrl = resolveRenderableTextureUrl(url);
+  const key = `${isSRGB ? 'srgb' : 'lin'}::${safeUrl}`;
+  if (resolvedImageTextures.has(key)) {
+    return touchLru(resolvedImageTextures, key, MAX_CACHED_IMAGE_TEXTURES) ?? null;
+  }
+  return null;
+}
+
+export function loadImageTexture(url: string, isSRGB: boolean): Promise<THREE.Texture> {
   const safeUrl = resolveRenderableTextureUrl(url);
   const key = `${isSRGB ? 'srgb' : 'lin'}::${safeUrl}`;
 
@@ -76,27 +106,88 @@ function loadImageTexture(url: string, isSRGB: boolean): Promise<THREE.Texture> 
   }
 
   const p = new Promise<THREE.Texture>((resolve, reject) => {
-    sharedTextureLoader.load(
-      safeUrl,
-      (tex) => {
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        tex.anisotropy = 8;
-        tex.needsUpdate = true;
-        setLru(resolvedImageTextures, key, tex, MAX_CACHED_IMAGE_TEXTURES);
-        resolve(tex);
-      },
-      undefined,
-      (err) => {
-        imageTextureCache.delete(key);
-        reject(err);
+    if (typeof window === 'undefined') {
+      sharedTextureLoader.load(
+        safeUrl,
+        (tex) => {
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.RepeatWrapping;
+          tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+          tex.anisotropy = 8;
+          tex.needsUpdate = true;
+          setLru(resolvedImageTextures, key, tex, MAX_CACHED_IMAGE_TEXTURES);
+          triggerSceneInvalidate();
+          resolve(tex);
+        },
+        undefined,
+        (err) => {
+          imageTextureCache.delete(key);
+          reject(err);
+        }
+      );
+      return;
+    }
+
+    // Use Image + img.decode() so pixels are 100% GPU-ready before resolving (zero white flash!)
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.decoding = 'async';
+
+    const finalize = () => {
+      const tex = new THREE.Texture(img);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      tex.anisotropy = 8;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+      setLru(resolvedImageTextures, key, tex, MAX_CACHED_IMAGE_TEXTURES);
+      triggerSceneInvalidate();
+      resolve(tex);
+    };
+
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img
+          .decode()
+          .then(finalize)
+          .catch(finalize);
+      } else {
+        finalize();
       }
-    );
+    };
+
+    img.onerror = (err) => {
+      imageTextureCache.delete(key);
+      reject(err);
+    };
+
+    img.src = safeUrl;
   });
 
   imageTextureCache.set(key, p);
   return p;
+}
+
+/**
+ * Gently preloads lightweight preview textures for the currently visible catalog tab
+ * so clicking any floor/wallpaper/door swaps in <50ms with zero white flash.
+ */
+export function preloadImageUrls(urls: Array<string | undefined>, limit = 16): void {
+  if (typeof window === 'undefined') return;
+  let queued = 0;
+  for (const url of urls) {
+    if (!url || queued >= limit) continue;
+    const safeUrl = resolveRenderableTextureUrl(url);
+    const key = `srgb::${safeUrl}`;
+    if (resolvedImageTextures.has(key) || imageTextureCache.has(key)) continue;
+    queued++;
+    loadImageTexture(url, true).catch(() => {
+      // Ignore individual preload failures
+    });
+  }
 }
 
 function getOrCreateBumpFromDiffuse(url: string, diffuseTex: THREE.Texture): THREE.CanvasTexture | null {
@@ -563,6 +654,7 @@ export function usePbrMaterialMaps(
   const manifestEntry = manifest.textures[material.id];
 
   const diffuseUrl = material.diffuseUrl || manifestEntry?.diffuseUrl;
+  const previewUrl = material.previewUrl;
   const normalUrl = material.normalUrl || manifestEntry?.normalUrl;
   const roughnessUrl = material.roughnessUrl || manifestEntry?.roughnessUrl;
 
@@ -575,49 +667,75 @@ export function usePbrMaterialMaps(
   const wrapMode =
     material.seamlessWrap === 'mirrored' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
 
-  const [loaded, setLoaded] = useState<{
-    key: string;
-    diff: THREE.Texture | null;
-    norm: THREE.Texture | null;
-    rough: THREE.Texture | null;
-  }>({ key: '', diff: null, norm: null, rough: null });
-
   const loadKey = diffuseUrl ? `${diffuseUrl}|${normalUrl || ''}|${roughnessUrl || ''}` : '';
+
+  // Bump version state when async decode finishes; synchronous cache lookup happens directly in useMemo
+  const [, setLoadTick] = useState(0);
 
   useEffect(() => {
     if (!diffuseUrl) return;
 
     let cancelled = false;
+
+    // 1. Progressive fast preview (256px) if HD diffuse is not cached yet -> instant swap (<50ms)
+    const hdCached = Boolean(getCachedImageTextureSync(diffuseUrl, true));
+    if (!hdCached && previewUrl && previewUrl !== diffuseUrl) {
+      loadImageTexture(previewUrl, true)
+        .then(() => {
+          if (cancelled) return;
+          setLoadTick((t) => t + 1);
+          triggerSceneInvalidate();
+        })
+        .catch(() => {
+          // Ignore preview fetch errors; HD fetch below still runs
+        });
+    }
+
+    // 2. Full HD seamless texture + optional PBR normal/roughness maps
     Promise.all([
       loadImageTexture(diffuseUrl, true).catch(() => null),
       normalUrl ? loadImageTexture(normalUrl, false).catch(() => null) : Promise.resolve(null),
       roughnessUrl ? loadImageTexture(roughnessUrl, false).catch(() => null) : Promise.resolve(null),
-    ]).then(([diff, norm, rough]) => {
+    ]).then(([diff]) => {
       if (cancelled) return;
-      setLoaded({ key: loadKey, diff, norm, rough });
+      if (diff) {
+        setLoadTick((t) => t + 1);
+        triggerSceneInvalidate();
+      }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [diffuseUrl, normalUrl, roughnessUrl, loadKey]);
+  }, [diffuseUrl, previewUrl, normalUrl, roughnessUrl, loadKey]);
+
+  // Resolve synchronously from decoded LRU cache (HD first, then fast preview fallback — NEVER blank white!)
+  const syncDiff = diffuseUrl
+    ? getCachedImageTextureSync(diffuseUrl, true) ||
+      (previewUrl ? getCachedImageTextureSync(previewUrl, true) : null)
+    : null;
+  const syncNorm = normalUrl ? getCachedImageTextureSync(normalUrl, false) : null;
+  const syncRough = roughnessUrl ? getCachedImageTextureSync(roughnessUrl, false) : null;
+  const activeDiffUrl =
+    diffuseUrl && getCachedImageTextureSync(diffuseUrl, true) ? diffuseUrl : previewUrl || diffuseUrl;
 
   const result = useMemo<ResolvedPbrMaps>(() => {
-    if (diffuseUrl && loaded.key === loadKey && loaded.diff) {
+    if (diffuseUrl && syncDiff) {
       const wantsBump =
-        !loaded.norm &&
+        !syncNorm &&
         (Boolean(material.bumpScale) ||
           material.subcategory === 'classic_damask' ||
           material.category === 'wallpaper');
-      const baseBump = wantsBump ? getOrCreateBumpFromDiffuse(diffuseUrl, loaded.diff) : null;
+      const baseBump =
+        wantsBump && activeDiffUrl ? getOrCreateBumpFromDiffuse(activeDiffUrl, syncDiff) : null;
 
       return {
-        map: cloneWithRepeat(loaded.diff, repeatX, repeatY, true, offsetX, offsetY, wrapMode),
-        normalMap: loaded.norm
-          ? cloneWithRepeat(loaded.norm, repeatX, repeatY, false, offsetX, offsetY, wrapMode)
+        map: cloneWithRepeat(syncDiff, repeatX, repeatY, true, offsetX, offsetY, wrapMode),
+        normalMap: syncNorm
+          ? cloneWithRepeat(syncNorm, repeatX, repeatY, false, offsetX, offsetY, wrapMode)
           : null,
-        roughnessMap: loaded.rough
-          ? cloneWithRepeat(loaded.rough, repeatX, repeatY, false, offsetX, offsetY, wrapMode)
+        roughnessMap: syncRough
+          ? cloneWithRepeat(syncRough, repeatX, repeatY, false, offsetX, offsetY, wrapMode)
           : null,
         bumpMap: baseBump
           ? cloneWithRepeat(baseBump, repeatX, repeatY, false, offsetX, offsetY, wrapMode)
@@ -638,6 +756,8 @@ export function usePbrMaterialMaps(
       };
     }
 
+    // While an uncached real PBR texture is decoding for the very first time,
+    // return isRealPbr: false so the mesh shows material.color (its true hex swatch), NEVER pure #ffffff!
     return {
       map: null,
       normalMap: null,
@@ -648,8 +768,10 @@ export function usePbrMaterialMaps(
     };
   }, [
     diffuseUrl,
-    loaded,
-    loadKey,
+    activeDiffUrl,
+    syncDiff,
+    syncNorm,
+    syncRough,
     repeatX,
     repeatY,
     offsetX,
@@ -666,6 +788,7 @@ export function usePbrMaterialMaps(
   ]);
 
   useEffect(() => {
+    triggerSceneInvalidate();
     return () => {
       result.map?.dispose();
       result.normalMap?.dispose();
@@ -675,4 +798,70 @@ export function usePbrMaterialMaps(
   }, [result]);
 
   return result;
+}
+
+/**
+ * React hook for loading a crisp non-tiling 1:1 door leaf image texture
+ * with zero white flash (progressive thumb -> HD leaf + synchronous cache + invalidate).
+ */
+export function useDoorLeafTexture(
+  leafUrl?: string,
+  previewUrl?: string
+): { map: THREE.Texture | null; isLoaded: boolean } {
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    if (!leafUrl) return;
+    let cancelled = false;
+
+    const hdCached = Boolean(getCachedImageTextureSync(leafUrl, true));
+    if (!hdCached && previewUrl && previewUrl !== leafUrl) {
+      loadImageTexture(previewUrl, true)
+        .then(() => {
+          if (cancelled) return;
+          setTick((t) => t + 1);
+          triggerSceneInvalidate();
+        })
+        .catch(() => {});
+    }
+
+    loadImageTexture(leafUrl, true)
+      .then(() => {
+        if (cancelled) return;
+        setTick((t) => t + 1);
+        triggerSceneInvalidate();
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [leafUrl, previewUrl]);
+
+  const baseTex = leafUrl
+    ? getCachedImageTextureSync(leafUrl, true) ||
+      (previewUrl ? getCachedImageTextureSync(previewUrl, true) : null)
+    : null;
+
+  const map = useMemo(() => {
+    if (!baseTex) return null;
+    const cloned = baseTex.clone();
+    cloned.wrapS = THREE.ClampToEdgeWrapping;
+    cloned.wrapT = THREE.ClampToEdgeWrapping;
+    cloned.colorSpace = THREE.SRGBColorSpace;
+    cloned.anisotropy = 8;
+    cloned.repeat.set(1, 1);
+    cloned.offset.set(0, 0);
+    cloned.needsUpdate = true;
+    return cloned;
+  }, [baseTex]);
+
+  useEffect(() => {
+    triggerSceneInvalidate();
+    return () => {
+      map?.dispose();
+    };
+  }, [map]);
+
+  return { map, isLoaded: Boolean(map) };
 }

@@ -23,6 +23,10 @@ export interface Opening {
   height: number; // in meters (default 2.1m for door, 1.4m for window)
   sillHeight: number; // in meters (0m for door, 0.9m for window)
   flip?: boolean; // door swing direction
+  // Stage 18: Interactive 3D MAFF Door Catalog & Hardware customization
+  doorModelId?: string;
+  handleFinish?: 'black' | 'gold' | 'chrome';
+  isOpen3D?: boolean;
 }
 
 export interface Room {
@@ -122,8 +126,8 @@ export interface View3DSettings {
 }
 
 export interface Selected3DTarget {
-  type: 'wall' | 'floor' | 'ceiling' | 'furniture';
-  id?: string; // wallId or furnitureId
+  type: 'wall' | 'floor' | 'ceiling' | 'furniture' | 'door';
+  id?: string; // wallId, furnitureId, or door openingId
   side?: 'left' | 'right' | 'both';
   roomId?: string; // Stage 17: selected room ID when clicking an independent 3D room floor
 }

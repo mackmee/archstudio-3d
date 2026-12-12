@@ -1,4 +1,5 @@
 import { Language } from '@/store/usePreferencesStore';
+import { PINTEREST_WALLPAPER_NAMES } from '@/data/pinterestWallpapers';
 
 export const translations = {
   uz: {
@@ -392,6 +393,13 @@ export const translations = {
     wpSubAll: 'Barchasi',
     wpSubClassicDamask: 'Klassik Damask',
     wpSubModern: 'Zamonaviy',
+    wpFamWhiteSilver: 'Oq & Kumush',
+    wpFamBeigeGold: 'Bej & Oltin',
+    wpFamBlueNavy: 'Moviy & Ko‘k',
+    wpFamPinkPurple: 'Pushti & Binafsha',
+    wpFamGreenSage: 'Yashil & Zaytun',
+    wpFamDarkRoyal: 'To‘q Qirollik',
+    wpFamRelief3d: '3D Relyef',
 
     // 3D Design Sidebar
     tabMaterials: 'Materiallar',
@@ -990,6 +998,13 @@ export const translations = {
     wpSubAll: 'Все',
     wpSubClassicDamask: 'Классик Дамаск',
     wpSubModern: 'Современные',
+    wpFamWhiteSilver: 'Белый и Серебро',
+    wpFamBeigeGold: 'Беж и Золото',
+    wpFamBlueNavy: 'Голубой и Синий',
+    wpFamPinkPurple: 'Розовый и Сиреневый',
+    wpFamGreenSage: 'Зелёный и Шалфей',
+    wpFamDarkRoyal: 'Тёмный Королевский',
+    wpFamRelief3d: '3D Рельеф',
 
     // 3D Design Sidebar
     tabMaterials: 'Материалы',
@@ -1214,6 +1229,7 @@ export function getTranslation(language: Language, key: TranslationKey): string 
  * Material names dictionary for UZ and RU.
  */
 export const materialNames: Record<string, { uz: string; ru: string }> = {
+  ...PINTEREST_WALLPAPER_NAMES,
   wp_damask_pearl_silver: { uz: 'Klassik Marvarid-Kumush Damask (1.06m)', ru: 'Классический Жемчужно-Серебряный Дамаск' },
   wp_damask_navy_cream: { uz: 'Qirollik Moviy va Qaymoq Damask (1.06m)', ru: 'Королевский Синий и Кремовый Дамаск' },
   wp_damask_silver_silk: { uz: 'Platina Kumush Ipak Damask (1.06m)', ru: 'Платиновый Серебряный Шёлковый Дамаск' },

@@ -8,6 +8,7 @@ import { getTranslation, materialNames, furnitureNames } from '@/lib/i18n';
 import {
   MaterialCategory,
   MaterialItem,
+  WallpaperColorFamily,
   getMaterialsByCategory,
   getMaterialById,
 } from '@/data/materials';
@@ -88,6 +89,7 @@ export const DesignSidebar: React.FC = () => {
   // Materials Sub-state
   const [activeCategory, setActiveCategory] = useState<MaterialCategory>('wallpaper');
   const [wallpaperSubFilter, setWallpaperSubFilter] = useState<'all' | 'classic_damask' | 'modern'>('all');
+  const [colorFamilyFilter, setColorFamilyFilter] = useState<'all' | WallpaperColorFamily>('all');
   const [wallSide, setWallSide] = useState<'both' | 'left' | 'right'>('both');
   const [prevTargetSig, setPrevTargetSig] = useState<string>(
     `${selected3DTarget?.type || ''}:${selected3DTarget?.id || ''}:${selected3DTarget?.side || ''}`
@@ -462,12 +464,17 @@ export const DesignSidebar: React.FC = () => {
   void customMaterials;
   const rawCategoryMaterials = getMaterialsByCategory(activeCategory);
   const categoryMaterials =
-    activeCategory === 'wallpaper' && wallpaperSubFilter !== 'all'
-      ? rawCategoryMaterials.filter((m) =>
-          m.isCustom
-            ? wallpaperSubFilter === 'modern'
-            : (m.subcategory || 'modern') === wallpaperSubFilter
-        )
+    activeCategory === 'wallpaper'
+      ? rawCategoryMaterials.filter((m) => {
+          const matchesSub =
+            wallpaperSubFilter === 'all' ||
+            (m.isCustom
+              ? wallpaperSubFilter === 'modern'
+              : (m.subcategory || 'modern') === wallpaperSubFilter);
+          const matchesColor =
+            colorFamilyFilter === 'all' || m.colorFamily === colorFamilyFilter;
+          return matchesSub && matchesColor;
+        })
       : rawCategoryMaterials;
   const filteredFurniture = getFurnitureByCategory(furnitureCategory);
 
@@ -856,29 +863,66 @@ export const DesignSidebar: React.FC = () => {
               </button>
             </div>
 
-            {/* Wallpaper Subcategory Filter Pills (Barchasi | Klassik Damask | Zamonaviy) */}
+            {/* Wallpaper Subcategory + 7-Color-Family Filter Pills */}
             {activeCategory === 'wallpaper' && (
-              <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 flex items-center gap-1.5 shrink-0">
-                {(
-                  [
-                    { id: 'all', label: getTranslation(language, 'wpSubAll') },
-                    { id: 'classic_damask', label: getTranslation(language, 'wpSubClassicDamask') },
-                    { id: 'modern', label: getTranslation(language, 'wpSubModern') },
-                  ] as const
-                ).map((sub) => (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => setWallpaperSubFilter(sub.id)}
-                    className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer truncate ${
-                      wallpaperSubFilter === sub.id
-                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40 shadow-2xs'
-                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                    }`}
-                  >
-                    {sub.label}
-                  </button>
-                ))}
+              <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 space-y-2 shrink-0">
+                <div className="flex items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: getTranslation(language, 'wpSubAll') },
+                      { id: 'classic_damask', label: getTranslation(language, 'wpSubClassicDamask') },
+                      { id: 'modern', label: getTranslation(language, 'wpSubModern') },
+                    ] as const
+                  ).map((sub) => (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setWallpaperSubFilter(sub.id)}
+                      className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-bold border transition cursor-pointer truncate ${
+                        wallpaperSubFilter === sub.id
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40 shadow-2xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Color Family Showroom Pills */}
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                  {(
+                    [
+                      { id: 'all', label: getTranslation(language, 'wpSubAll'), dot: null },
+                      { id: 'white_silver', label: getTranslation(language, 'wpFamWhiteSilver'), dot: '#e5e7eb' },
+                      { id: 'beige_gold', label: getTranslation(language, 'wpFamBeigeGold'), dot: '#d4af54' },
+                      { id: 'blue_navy', label: getTranslation(language, 'wpFamBlueNavy'), dot: '#3b6ea5' },
+                      { id: 'pink_purple', label: getTranslation(language, 'wpFamPinkPurple'), dot: '#c988a4' },
+                      { id: 'green_sage', label: getTranslation(language, 'wpFamGreenSage'), dot: '#7ea18a' },
+                      { id: 'dark_royal', label: getTranslation(language, 'wpFamDarkRoyal'), dot: '#6e1e2b' },
+                      { id: 'relief_3d', label: getTranslation(language, 'wpFamRelief3d'), dot: '#f8fafc' },
+                    ] as Array<{ id: 'all' | WallpaperColorFamily; label: string; dot: string | null }>
+                  ).map((fam) => (
+                    <button
+                      key={fam.id}
+                      type="button"
+                      onClick={() => setColorFamilyFilter(fam.id)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border whitespace-nowrap transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                        colorFamilyFilter === fam.id
+                          ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/40 shadow-2xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      {fam.dot && (
+                        <span
+                          className="w-2.5 h-2.5 rounded-full border border-black/20 dark:border-white/25 shrink-0"
+                          style={{ backgroundColor: fam.dot }}
+                        />
+                      )}
+                      <span>{fam.label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -909,6 +953,7 @@ export const DesignSidebar: React.FC = () => {
                           <img
                             src={resolveRenderableTextureUrl(thumbUrl)}
                             alt={displayName}
+                            loading="lazy"
                             className="w-full h-full object-cover"
                           />
                         ) : (

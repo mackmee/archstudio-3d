@@ -7,11 +7,44 @@ import { buildEmbossedBumpCanvas } from '@/lib/seamlessTexture';
 // Cache for base procedural CanvasTextures keyed by materialId
 const baseTextureCache = new Map<string, THREE.CanvasTexture>();
 
-// Cache for loaded external/local/dataURL PBR Image textures keyed by `${colorSpace}::${url}`
+// Bounded LRU caches for loaded PBR Image textures & generated embossed bump textures
+// Prevents GPU memory bloat when users rapidly browse 70+ wallpapers!
+const MAX_CACHED_IMAGE_TEXTURES = 32;
+const MAX_CACHED_BUMP_TEXTURES = 32;
 const imageTextureCache = new Map<string, Promise<THREE.Texture>>();
 const resolvedImageTextures = new Map<string, THREE.Texture>();
-// Cache for generated embossed luminance bump textures keyed by diffuse URL
 const generatedBumpCache = new Map<string, THREE.CanvasTexture>();
+
+function touchLru<K, V extends THREE.Texture>(map: Map<K, V>, key: K, maxSize: number): V | undefined {
+  const val = map.get(key);
+  if (!val) return undefined;
+  // Refresh recency by re-inserting at end of Map
+  map.delete(key);
+  map.set(key, val);
+  while (map.size > maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldestTex = map.get(oldestKey);
+    map.delete(oldestKey);
+    oldestTex?.dispose();
+  }
+  return val;
+}
+
+function setLru<K, V extends THREE.Texture>(map: Map<K, V>, key: K, val: V, maxSize: number): void {
+  if (map.has(key)) {
+    map.delete(key);
+  }
+  map.set(key, val);
+  while (map.size > maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldestTex = map.get(oldestKey);
+    map.delete(oldestKey);
+    imageTextureCache.delete(oldestKey as unknown as string);
+    oldestTex?.dispose();
+  }
+}
 
 const sharedTextureLoader = new THREE.TextureLoader();
 sharedTextureLoader.setCrossOrigin('anonymous');
@@ -36,7 +69,7 @@ function loadImageTexture(url: string, isSRGB: boolean): Promise<THREE.Texture> 
   const key = `${isSRGB ? 'srgb' : 'lin'}::${safeUrl}`;
 
   if (resolvedImageTextures.has(key)) {
-    return Promise.resolve(resolvedImageTextures.get(key)!);
+    return Promise.resolve(touchLru(resolvedImageTextures, key, MAX_CACHED_IMAGE_TEXTURES)!);
   }
   if (imageTextureCache.has(key)) {
     return imageTextureCache.get(key)!;
@@ -51,7 +84,7 @@ function loadImageTexture(url: string, isSRGB: boolean): Promise<THREE.Texture> 
         tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         tex.anisotropy = 8;
         tex.needsUpdate = true;
-        resolvedImageTextures.set(key, tex);
+        setLru(resolvedImageTextures, key, tex, MAX_CACHED_IMAGE_TEXTURES);
         resolve(tex);
       },
       undefined,
@@ -68,7 +101,7 @@ function loadImageTexture(url: string, isSRGB: boolean): Promise<THREE.Texture> 
 
 function getOrCreateBumpFromDiffuse(url: string, diffuseTex: THREE.Texture): THREE.CanvasTexture | null {
   if (generatedBumpCache.has(url)) {
-    return generatedBumpCache.get(url)!;
+    return touchLru(generatedBumpCache, url, MAX_CACHED_BUMP_TEXTURES)!;
   }
   const img = diffuseTex.image as HTMLImageElement | HTMLCanvasElement | undefined;
   if (!img || typeof document === 'undefined') return null;
@@ -80,7 +113,7 @@ function getOrCreateBumpFromDiffuse(url: string, diffuseTex: THREE.Texture): THR
     bumpTex.colorSpace = THREE.NoColorSpace;
     bumpTex.anisotropy = 8;
     bumpTex.needsUpdate = true;
-    generatedBumpCache.set(url, bumpTex);
+    setLru(generatedBumpCache, url, bumpTex, MAX_CACHED_BUMP_TEXTURES);
     return bumpTex;
   } catch {
     return null;

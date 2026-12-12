@@ -1,4 +1,15 @@
+import { PINTEREST_WALLPAPERS } from './pinterestWallpapers';
+
 export type MaterialCategory = 'wallpaper' | 'paint' | 'flooring' | 'ceiling';
+
+export type WallpaperColorFamily =
+  | 'white_silver'
+  | 'beige_gold'
+  | 'blue_navy'
+  | 'pink_purple'
+  | 'green_sage'
+  | 'dark_royal'
+  | 'relief_3d';
 
 export type PatternType =
   | 'stripes'
@@ -35,6 +46,7 @@ export interface MaterialItem {
   unit: 'roll' | 'liter' | 'sqm';
   description?: string;
   subcategory?: 'classic_damask' | 'modern' | 'natural' | 'stone';
+  colorFamily?: WallpaperColorFamily;
   seamlessWrap?: 'repeat' | 'mirrored';
   bumpScale?: number;
   // Stage 16: Real PBR image texture maps (custom uploads, Poly Haven, AmbientCG, or local manifest)
@@ -55,6 +67,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Classic Pearl Silver Damask',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'white_silver',
     type: 'pbr',
     color: '#ebe8e3',
     secondaryColor: '#b9bec7',
@@ -76,6 +89,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Royal Navy & Cream Damask',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'blue_navy',
     type: 'pbr',
     color: '#22314a',
     secondaryColor: '#e8dcc8',
@@ -97,6 +111,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Platinum Silver Silk Damask',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'white_silver',
     type: 'pbr',
     color: '#d4d7dc',
     secondaryColor: '#9ca3af',
@@ -118,6 +133,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Obsidian Black & Gold Damask',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'dark_royal',
     type: 'pbr',
     color: '#1c1f26',
     secondaryColor: '#cfa64f',
@@ -139,6 +155,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Beige & Silver Embossed Silk Leaves',
     category: 'wallpaper',
     subcategory: 'modern',
+    colorFamily: 'beige_gold',
     type: 'pbr',
     color: '#dfd6c8',
     secondaryColor: '#b7aa96',
@@ -160,6 +177,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Royal Baroque Blue Roses & Cream',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'blue_navy',
     type: 'pbr',
     color: '#ece5d8',
     secondaryColor: '#6b8eb2',
@@ -181,6 +199,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Pearl White & Graphite Damask',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'white_silver',
     type: 'pbr',
     color: '#f2f3f5',
     secondaryColor: '#3f4652',
@@ -202,6 +221,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Champagne & Gold Rococo Filigree',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'beige_gold',
     type: 'pbr',
     color: '#efe7d8',
     secondaryColor: '#c7a76c',
@@ -223,6 +243,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Slate Blue & Gold Silk Leaves',
     category: 'wallpaper',
     subcategory: 'modern',
+    colorFamily: 'blue_navy',
     type: 'pbr',
     color: '#edf0f4',
     secondaryColor: '#688099',
@@ -244,6 +265,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Ice Blue & Champagne Gold Damask',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'blue_navy',
     type: 'pbr',
     color: '#dce7ef',
     secondaryColor: '#cfa968',
@@ -265,6 +287,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Stone Taupe & Mint Roses Baroque',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'beige_gold',
     type: 'pbr',
     color: '#c9c1b6',
     secondaryColor: '#8eb2b8',
@@ -286,6 +309,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Silver-Grey Embossed Silk Leaves',
     category: 'wallpaper',
     subcategory: 'modern',
+    colorFamily: 'white_silver',
     type: 'pbr',
     color: '#cfd4db',
     secondaryColor: '#9aa2ad',
@@ -307,6 +331,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Blush Ivory & Pink Roses Baroque',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'pink_purple',
     type: 'pbr',
     color: '#f1e7e4',
     secondaryColor: '#d49aa5',
@@ -328,6 +353,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Pearl White Embossed Silk Leaves',
     category: 'wallpaper',
     subcategory: 'modern',
+    colorFamily: 'white_silver',
     type: 'pbr',
     color: '#f4f3f0',
     secondaryColor: '#d4cfc5',
@@ -349,6 +375,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Silver Marble & Peach Roses Baroque',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'pink_purple',
     type: 'pbr',
     color: '#e5e8ec',
     secondaryColor: '#df9d7e',
@@ -370,6 +397,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Pearl White & Gold Roses Baroque',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'beige_gold',
     type: 'pbr',
     color: '#f3f1ec',
     secondaryColor: '#d4af54',
@@ -391,6 +419,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Pearl White & Silver-Gold Filigree',
     category: 'wallpaper',
     subcategory: 'classic_damask',
+    colorFamily: 'white_silver',
     type: 'pbr',
     color: '#f5f6f8',
     secondaryColor: '#b7bec9',
@@ -412,6 +441,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Silver & Mint Tropical Palm Leaves',
     category: 'wallpaper',
     subcategory: 'modern',
+    colorFamily: 'green_sage',
     type: 'pbr',
     color: '#cfd6d6',
     secondaryColor: '#8eb8b0',
@@ -433,6 +463,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Emerald Green & Gold Tropical Palms',
     category: 'wallpaper',
     subcategory: 'modern',
+    colorFamily: 'green_sage',
     type: 'pbr',
     color: '#2e4d3f',
     secondaryColor: '#cfa652',
@@ -454,6 +485,7 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     name: 'Denim Blue Woven Tropical Botanical',
     category: 'wallpaper',
     subcategory: 'modern',
+    colorFamily: 'blue_navy',
     type: 'pbr',
     color: '#48607a',
     secondaryColor: '#e4dfd3',
@@ -470,6 +502,9 @@ export const MATERIALS_CATALOG: MaterialItem[] = [
     source: 'builtin',
     description: '1.06m × 10m woven slate-denim canvas roll with indigo and cream tropical leaves & florals.',
   },
+
+  // Stage 16F: Pinterest Luxury Damask, Baroque & 3D Relief Showroom Collection
+  ...PINTEREST_WALLPAPERS,
 
   // ==========================================
   // WALLPAPERS (10 Items)

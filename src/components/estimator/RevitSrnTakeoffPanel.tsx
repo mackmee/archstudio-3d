@@ -3,11 +3,12 @@
 import React, { useState } from 'react';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { usePreferencesStore } from '@/store/usePreferencesStore';
-import { formatPrice } from '@/lib/currency';
+import { formatPrice, convertToUsd } from '@/lib/currency';
 import { getTranslation } from '@/lib/i18n';
 import {
   RevitSrnTakeoffResult,
   BimAssemblyGroupId,
+  BimTakeoffLineItem,
 } from '@/lib/revitSrnEngine';
 import { ShnqAuditReport } from '@/lib/shnqValidator';
 import {
@@ -29,20 +30,40 @@ import {
   Building2,
   FileSpreadsheet,
   Sparkles,
+  Pencil,
 } from 'lucide-react';
 
+export type SmetaAudienceMode = 'homeowner' | 'pro';
+
 interface RevitSrnTakeoffPanelProps {
+  viewMode: SmetaAudienceMode;
   takeoff: RevitSrnTakeoffResult;
   shnqReport: ShnqAuditReport;
   onExportRevitCsv: () => void;
   onAutoFixApplied: (summary: string) => void;
+  onUpdateUnitPrice: (priceKey: string, usdPrice: number, isFurniture?: boolean) => void;
+}
+
+/**
+ * Formats numbers cleanly with space thousands separator (e.g. 18500 -> "18 500", 12.5 -> "12.5")
+ */
+function formatCleanQuantity(qty: number): string {
+  if (Number.isInteger(qty)) {
+    return qty.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  }
+  const fixed = Number(qty.toFixed(2));
+  const [intPart, decPart] = fixed.toString().split('.');
+  const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return decPart ? `${formattedInt}.${decPart}` : formattedInt;
 }
 
 export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
+  viewMode,
   takeoff,
   shnqReport,
   onExportRevitCsv,
   onAutoFixApplied,
+  onUpdateUnitPrice,
 }) => {
   const {
     bimWallSystem,
@@ -56,6 +77,7 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
 
   const { language, currency, usdToUzsRate } = usePreferencesStore();
   const isRu = language === 'ru';
+  const isHomeowner = viewMode === 'homeowner';
 
   const [isShnqExpanded, setIsShnqExpanded] = useState(true);
   const [openGroups, setOpenGroups] = useState<Record<BimAssemblyGroupId, boolean>>({
@@ -67,8 +89,31 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
     furniture: true,
   });
 
+  // Inline unit price editing state
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editingInputValue, setEditingInputValue] = useState<string>('');
+
   const toggleGroup = (id: BimAssemblyGroupId) => {
     setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const startPriceEdit = (item: BimTakeoffLineItem) => {
+    const displayedVal =
+      currency === 'UZS'
+        ? Math.round(item.unitPriceUsd * usdToUzsRate)
+        : Number(item.unitPriceUsd.toFixed(2));
+    setEditingItemId(item.id);
+    setEditingInputValue(String(displayedVal));
+  };
+
+  const commitPriceEdit = (item: BimTakeoffLineItem) => {
+    const cleaned = editingInputValue.replace(/\s+/g, '').replace(',', '.');
+    const parsed = parseFloat(cleaned);
+    if (!isNaN(parsed) && parsed >= 0) {
+      const usdVal = convertToUsd(parsed, currency, usdToUzsRate);
+      onUpdateUnitPrice(item.priceKey, usdVal, Boolean(item.isFurniture));
+    }
+    setEditingItemId(null);
   };
 
   const handleAutoFix = () => {
@@ -88,16 +133,24 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
     if (res.windowsWidened > 0) {
       parts.push(
         isRu
-          ? `${res.windowsWidened} окон расширены (KEO ≥ 1:8)`
-          : `${res.windowsWidened} ta deraza kengaytirildi (KEO ≥ 1:8)`
+          ? `${res.windowsWidened} окон расширены`
+          : `${res.windowsWidened} ta deraza kengaytirildi`
       );
     }
     const msg =
       parts.length > 0
-        ? `${isRu ? 'SHNQ авто-исправление:' : 'SHNQ avto-tuzatish:'} ${parts.join(', ')}`
+        ? `${
+            isHomeowner
+              ? isRu
+                ? 'Авто-улучшение выполнено:'
+                : 'Avto-to‘g‘rilash bajarildi:'
+              : isRu
+              ? 'SHNQ авто-исправление:'
+              : 'SHNQ avto-tuzatish:'
+          } ${parts.join(', ')}`
         : isRu
-        ? 'Автоматически исправляемых нарушений не найдено'
-        : 'Avtomatik tuzatiladigan kamchilik topilmadi';
+        ? 'Автоматически исправляемых пунктов не найдено'
+        : 'Avtomatik to‘g‘rilanadigan band topilmadi';
     onAutoFixApplied(msg);
   };
 
@@ -115,23 +168,59 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
       ? 'bg-amber-500'
       : 'bg-rose-500';
 
+  const renderUnitPriceCell = (item: BimTakeoffLineItem) => {
+    const isEditing = editingItemId === item.id;
+    if (isEditing) {
+      return (
+        <input
+          type="text"
+          inputMode="decimal"
+          autoFocus
+          value={editingInputValue}
+          onChange={(e) => setEditingInputValue(e.target.value)}
+          onBlur={() => commitPriceEdit(item)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitPriceEdit(item);
+            if (e.key === 'Escape') setEditingItemId(null);
+          }}
+          className="w-28 text-right px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-cyan-500 text-slate-900 dark:text-white font-mono text-xs focus:outline-none shadow-xs"
+        />
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => startPriceEdit(item)}
+        title={getTranslation(language, 'editPricePrompt')}
+        className="inline-flex items-center gap-1 font-mono text-slate-700 dark:text-slate-200 hover:text-cyan-600 dark:hover:text-cyan-400 border-b border-dashed border-slate-300 dark:border-slate-700 hover:border-cyan-500 transition cursor-pointer group"
+      >
+        <span>{formatPrice(item.unitPriceUsd, currency, language, usdToUzsRate)}</span>
+        <Pencil className="w-2.5 h-2.5 opacity-40 group-hover:opacity-100 text-cyan-500 print:hidden" />
+      </button>
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* ================================================================= */}
-      {/* 1. REVIT BIM + SRN 4.02 STRUCTURAL SETTINGS BAR                   */}
+      {/* 1. STRUCTURAL SETTINGS BAR (Homeowner Plain vs Pro SRN)           */}
       {/* ================================================================= */}
       <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm space-y-3 print:hidden">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center text-white shadow-xs">
-              <Building2 className="w-4 h-4" />
+              {isHomeowner ? <Home className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
             </div>
             <div>
               <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white tracking-tight">
-                {getTranslation(language, 'bimSettingsBarTitle')}
+                {isHomeowner
+                  ? getTranslation(language, 'homeownerSettingsTitle')
+                  : getTranslation(language, 'bimSettingsBarTitle')}
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {getTranslation(language, 'bimSettingsBarSubtitle')}
+                {isHomeowner
+                  ? getTranslation(language, 'homeownerSettingsSubtitle')
+                  : getTranslation(language, 'bimSettingsBarSubtitle')}
               </p>
             </div>
           </div>
@@ -142,22 +231,40 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm shadow-emerald-700/20 transition cursor-pointer"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Smeta_Revit_SRN.csv</span>
+            <span>
+              {isHomeowner
+                ? getTranslation(language, 'homeownerExportExcelBtn')
+                : 'Smeta_Revit_SRN.csv'}
+            </span>
           </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-          {/* Wall System Selector */}
+          {/* Wall Material Selector */}
           <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1">
               <Layers className="w-3 h-3 text-cyan-500" />
-              <span>{getTranslation(language, 'bimWallSystemLabel')}</span>
+              <span>
+                {isHomeowner
+                  ? getTranslation(language, 'homeownerWallLabel')
+                  : getTranslation(language, 'bimWallSystemLabel')}
+              </span>
             </span>
             <div className="grid grid-cols-2 gap-1.5">
               {(
                 [
-                  { id: 'brick_380', label: getTranslation(language, 'bimWallBrick380') },
-                  { id: 'gazoblok_300', label: getTranslation(language, 'bimWallGazoblok300') },
+                  {
+                    id: 'brick_380',
+                    label: isHomeowner
+                      ? getTranslation(language, 'homeownerWallBrick')
+                      : getTranslation(language, 'bimWallBrick380'),
+                  },
+                  {
+                    id: 'gazoblok_300',
+                    label: isHomeowner
+                      ? getTranslation(language, 'homeownerWallGazoblok')
+                      : getTranslation(language, 'bimWallGazoblok300'),
+                  },
                 ] as Array<{ id: BimWallSystem; label: string }>
               ).map((opt) => (
                 <button
@@ -180,7 +287,11 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
           <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1">
               <Home className="w-3 h-3 text-amber-500" />
-              <span>{getTranslation(language, 'bimRoofTypeLabel')}</span>
+              <span>
+                {isHomeowner
+                  ? getTranslation(language, 'homeownerRoofLabel')
+                  : getTranslation(language, 'bimRoofTypeLabel')}
+              </span>
             </span>
             <div className="grid grid-cols-3 gap-1">
               {(
@@ -211,13 +322,27 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
           <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-1.5">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1">
               <Hammer className="w-3 h-3 text-emerald-500" />
-              <span>{getTranslation(language, 'bimScopeLabel')}</span>
+              <span>
+                {isHomeowner
+                  ? getTranslation(language, 'homeownerScopeLabel')
+                  : getTranslation(language, 'bimScopeLabel')}
+              </span>
             </span>
             <div className="grid grid-cols-2 gap-1.5">
               {(
                 [
-                  { id: 'full_build', label: getTranslation(language, 'bimScopeFullBuild') },
-                  { id: 'renovation_only', label: getTranslation(language, 'bimScopeRenovation') },
+                  {
+                    id: 'full_build',
+                    label: isHomeowner
+                      ? getTranslation(language, 'homeownerScopeFullBuild')
+                      : getTranslation(language, 'bimScopeFullBuild'),
+                  },
+                  {
+                    id: 'renovation_only',
+                    label: isHomeowner
+                      ? getTranslation(language, 'homeownerScopeRenovation')
+                      : getTranslation(language, 'bimScopeRenovation'),
+                  },
                 ] as Array<{ id: BimConstructionScope; label: string }>
               ).map((opt) => (
                 <button
@@ -239,7 +364,7 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
       </div>
 
       {/* ================================================================= */}
-      {/* 2. SHNQ 2.08.01-24 & SHNQ 2.01.05-24 EKSPERTIZA PANEL             */}
+      {/* 2. VALIDATION PANEL ("Uy qulayligi tekshiruvi" vs "SHNQ Pro")     */}
       {/* ================================================================= */}
       <div className="bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
         <div className="px-4 sm:px-5 py-3.5 bg-slate-50/90 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
@@ -258,7 +383,9 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-white group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition">
-                  {getTranslation(language, 'shnqPanelTitle')}
+                  {isHomeowner
+                    ? getTranslation(language, 'homeownerComfortTitle')
+                    : getTranslation(language, 'shnqPanelTitle')}
                 </h3>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
                   ✓ {shnqReport.passedCount}
@@ -275,7 +402,9 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
                 )}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                {getTranslation(language, 'shnqPanelSubtitle')}
+                {isHomeowner
+                  ? getTranslation(language, 'homeownerComfortSubtitle')
+                  : getTranslation(language, 'shnqPanelSubtitle')}
               </p>
             </div>
           </button>
@@ -288,7 +417,11 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-md shadow-orange-500/20 transition cursor-pointer print:hidden"
               >
                 <Wrench className="w-3.5 h-3.5" />
-                <span>{getTranslation(language, 'shnqAutoFixBtn')}</span>
+                <span>
+                  {isHomeowner
+                    ? getTranslation(language, 'homeownerAutoFixBtn')
+                    : getTranslation(language, 'shnqAutoFixBtn')}
+                </span>
               </button>
             )}
             <button
@@ -338,35 +471,44 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
                       <XCircle className="w-4 h-4 text-rose-500" />
                     )}
                   </div>
-                  <div className="flex-1 min-w-0 space-y-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-slate-900 dark:text-white truncate">
-                        {isRu ? ch.titleRu : ch.titleUz}
-                      </span>
-                      <span className="text-[10px] font-mono font-semibold text-slate-500 dark:text-slate-400 shrink-0">
-                        {ch.clause}
+
+                  {isHomeowner ? (
+                    <div className="flex-1 min-w-0">
+                      <span className="font-semibold text-slate-900 dark:text-white leading-snug block">
+                        {isRu ? ch.homeownerMsgRu : ch.homeownerMsgUz}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
-                      <span className="text-slate-700 dark:text-slate-300">
-                        {isRu ? 'Факт:' : 'Amalda:'}{' '}
-                        <strong className="font-mono">
-                          {isRu ? ch.measuredRu : ch.measuredUz}
-                        </strong>
-                      </span>
-                      <span className="text-slate-500 dark:text-slate-400">
-                        {isRu ? 'Норма:' : 'Me’yor:'}{' '}
-                        <strong className="font-mono">
-                          {isRu ? ch.requiredRu : ch.requiredUz}
-                        </strong>
-                      </span>
+                  ) : (
+                    <div className="flex-1 min-w-0 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900 dark:text-white truncate">
+                          {isRu ? ch.titleRu : ch.titleUz}
+                        </span>
+                        <span className="text-[10px] font-mono font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                          {ch.clause}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
+                        <span className="text-slate-700 dark:text-slate-300">
+                          {isRu ? 'Факт:' : 'Amalda:'}{' '}
+                          <strong className="font-mono">
+                            {isRu ? ch.measuredRu : ch.measuredUz}
+                          </strong>
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {isRu ? 'Норма:' : 'Me’yor:'}{' '}
+                          <strong className="font-mono">
+                            {isRu ? ch.requiredRu : ch.requiredUz}
+                          </strong>
+                        </span>
+                      </div>
+                      {(ch.recommendationUz || ch.recommendationRu) && (
+                        <p className="text-[11px] text-amber-800 dark:text-amber-300 pt-0.5">
+                          {isRu ? ch.recommendationRu : ch.recommendationUz}
+                        </p>
+                      )}
                     </div>
-                    {(ch.recommendationUz || ch.recommendationRu) && (
-                      <p className="text-[11px] text-amber-800 dark:text-amber-300 pt-0.5">
-                        {isRu ? ch.recommendationRu : ch.recommendationUz}
-                      </p>
-                    )}
-                  </div>
+                  )}
                 </div>
               );
             })}
@@ -375,52 +517,79 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
       </div>
 
       {/* ================================================================= */}
-      {/* 3. REVIT BIM + SRN 4.02.xx 6-ASSEMBLY COLLAPSIBLE SCHEDULE        */}
+      {/* 3. 6-SECTION COLLAPSIBLE MATERIAL TAKEOFF SCHEDULE                */}
       {/* ================================================================= */}
       <div className="space-y-3">
-        {/* Quick BIM Geometry Metrics Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
-            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
-              {getTranslation(language, 'bimMetricMasonryVol')}
-            </span>
-            <span className="text-base font-black font-mono text-slate-900 dark:text-white">
-              {takeoff.metrics.totalMasonryVolumeM3} m³
-            </span>
+        {/* Pro-only Technical BIM Geometry Metrics Strip */}
+        {!isHomeowner && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
+                {getTranslation(language, 'bimMetricMasonryVol')}
+              </span>
+              <span className="text-base font-black font-mono text-slate-900 dark:text-white">
+                {takeoff.metrics.totalMasonryVolumeM3} m³
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
+                {getTranslation(language, 'bimMetricFinishFaces')}
+              </span>
+              <span className="text-base font-black font-mono text-slate-900 dark:text-white">
+                {takeoff.metrics.interiorFinishFacesSqm} m²
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
+                {getTranslation(language, 'bimMetricRoofArea')}
+              </span>
+              <span className="text-base font-black font-mono text-slate-900 dark:text-white">
+                {bimConstructionScope === 'full_build'
+                  ? `${takeoff.metrics.roofSurfaceAreaSqm} m²`
+                  : '—'}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-gradient-to-br from-emerald-500/15 via-teal-500/10 to-cyan-500/15 border border-emerald-500/40">
+              <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                <Sparkles className="w-3 h-3" />
+                <span>{getTranslation(language, 'bimMetricGrandTotal')}</span>
+              </span>
+              <span className="text-base font-black font-mono text-emerald-800 dark:text-emerald-200">
+                {formatPrice(takeoff.grandTotalUsd, currency, language, usdToUzsRate)}
+              </span>
+            </div>
           </div>
-          <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
-            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
-              {getTranslation(language, 'bimMetricFinishFaces')}
-            </span>
-            <span className="text-base font-black font-mono text-slate-900 dark:text-white">
-              {takeoff.metrics.interiorFinishFacesSqm} m²
-            </span>
-          </div>
-          <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
-            <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
-              {getTranslation(language, 'bimMetricRoofArea')}
-            </span>
-            <span className="text-base font-black font-mono text-slate-900 dark:text-white">
-              {bimConstructionScope === 'full_build'
-                ? `${takeoff.metrics.roofSurfaceAreaSqm} m²`
-                : '—'}
-            </span>
-          </div>
-          <div className="p-3 rounded-xl bg-gradient-to-br from-emerald-500/15 via-teal-500/10 to-cyan-500/15 border border-emerald-500/40">
-            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-              <Sparkles className="w-3 h-3" />
-              <span>{getTranslation(language, 'bimMetricGrandTotal')}</span>
-            </span>
-            <span className="text-base font-black font-mono text-emerald-800 dark:text-emerald-200">
-              {formatPrice(takeoff.grandTotalUsd, currency, language, usdToUzsRate)}
-            </span>
-          </div>
-        </div>
+        )}
 
-        {/* 6 Collapsible BIM Assembly Accordions */}
+        {/* Helpful inline price hint for homeowners */}
+        {isHomeowner && (
+          <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-slate-400 print:hidden">
+            <span>{getTranslation(language, 'homeownerPriceEditHint')}</span>
+          </div>
+        )}
+
+        {/* 6 Collapsible Sections */}
         {takeoff.assemblies.map((assembly) => {
           const isOpen = openGroups[assembly.id];
           const isSkipped = !assembly.includedInScope;
+
+          // In Homeowner Renovation-only mode, skip completely hidden structural sections cleanly
+          if (isHomeowner && isSkipped) return null;
+
+          const sectionTitle = isHomeowner
+            ? isRu
+              ? assembly.homeownerTitleRu
+              : assembly.homeownerTitleUz
+            : isRu
+            ? assembly.titleRu
+            : assembly.titleUz;
+          const sectionSubtitle = isHomeowner
+            ? isRu
+              ? assembly.homeownerSubtitleRu
+              : assembly.homeownerSubtitleUz
+            : isRu
+            ? assembly.subtitleRu
+            : assembly.subtitleUz;
 
           return (
             <div
@@ -435,15 +604,17 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
                 className="w-full px-4 sm:px-5 py-3.5 bg-slate-50/90 dark:bg-slate-900/95 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-left transition cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 shrink-0">
-                    {assembly.srnRef}
-                  </span>
+                  {!isHomeowner && (
+                    <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 shrink-0">
+                      {assembly.srnRef}
+                    </span>
+                  )}
                   <div className="min-w-0">
                     <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                      {isRu ? assembly.titleRu : assembly.titleUz}
+                      {sectionTitle}
                     </h4>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {isRu ? assembly.subtitleRu : assembly.subtitleUz}
+                      {sectionSubtitle}
                     </p>
                   </div>
                 </div>
@@ -476,7 +647,57 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
                         ? 'В этом разделе пока нет элементов.'
                         : 'Ushbu bo‘limda hozircha elementlar mavjud emas.'}
                     </div>
+                  ) : isHomeowner ? (
+                    /* CLEAN 4-COLUMN HOMEOWNER TABLE */
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50/70 dark:bg-slate-950/60 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase tracking-wider">
+                          <th className="py-2.5 px-4 font-semibold">
+                            {getTranslation(language, 'homeownerColMaterial')}
+                          </th>
+                          <th className="py-2.5 px-3 font-semibold text-right">
+                            {getTranslation(language, 'homeownerColQty')}
+                          </th>
+                          <th className="py-2.5 px-3 font-semibold text-right">
+                            {getTranslation(language, 'homeownerColUnitPrice')}
+                          </th>
+                          <th className="py-2.5 px-4 font-semibold text-right">
+                            {getTranslation(language, 'homeownerColTotal')}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                        {assembly.items.map((item) => (
+                          <tr
+                            key={item.id}
+                            className="hover:bg-slate-50/80 dark:hover:bg-slate-800/35 transition-colors"
+                          >
+                            <td className="py-3 px-4 min-w-[220px]">
+                              <span className="font-bold text-slate-900 dark:text-white block text-[13px]">
+                                {isRu ? item.homeownerNameRu : item.homeownerNameUz}
+                              </span>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                                {isRu ? item.homeownerNoteRu : item.homeownerNoteUz}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap text-[13px]">
+                              {formatCleanQuantity(item.grossQty)}{' '}
+                              <span className="text-slate-500 dark:text-slate-400 font-sans font-semibold text-xs">
+                                {isRu ? item.unitRu : item.unitUz}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-right whitespace-nowrap">
+                              {renderUnitPriceCell(item)}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono font-extrabold text-emerald-700 dark:text-emerald-400 whitespace-nowrap text-[13px]">
+                              {formatPrice(item.totalCostUsd, currency, language, usdToUzsRate)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   ) : (
+                    /* FULL 7-COLUMN PRO / PRORAB SRN 4.02 TABLE */
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-50/70 dark:bg-slate-950/60 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase tracking-wider">
@@ -521,16 +742,18 @@ export const RevitSrnTakeoffPanel: React.FC<RevitSrnTakeoffPanelProps> = ({
                               </span>
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                              {item.netQty} {isRu ? item.unitRu : item.unitUz}
+                              {formatCleanQuantity(item.netQty)}{' '}
+                              {isRu ? item.unitRu : item.unitUz}
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono text-amber-600 dark:text-amber-400 whitespace-nowrap">
                               {item.wastePct > 0 ? `+${item.wastePct}%` : '0%'}
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                              {item.grossQty} {isRu ? item.unitRu : item.unitUz}
+                              {formatCleanQuantity(item.grossQty)}{' '}
+                              {isRu ? item.unitRu : item.unitUz}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                              {formatPrice(item.unitPriceUsd, currency, language, usdToUzsRate)}
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              {renderUnitPriceCell(item)}
                             </td>
                             <td className="py-2.5 px-4 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                               {formatPrice(item.totalCostUsd, currency, language, usdToUzsRate)}

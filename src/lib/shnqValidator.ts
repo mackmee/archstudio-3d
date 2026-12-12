@@ -12,6 +12,8 @@ export interface ShnqCheckItem {
   status: ShnqCheckStatus;
   titleUz: string;
   titleRu: string;
+  homeownerMsgUz: string;
+  homeownerMsgRu: string;
   measuredUz: string;
   measuredRu: string;
   requiredUz: string;
@@ -251,6 +253,8 @@ export function auditFloorplanShnq(params: {
       status: 'pass',
       titleUz: 'Xonalar shift balandligi (toza balandlik)',
       titleRu: 'Высота потолков в свету',
+      homeownerMsgUz: `Shift balandligi standartga mos (${ceilingHeight.toFixed(2)} m)`,
+      homeownerMsgRu: `Высота потолков комфортная (${ceilingHeight.toFixed(2)} м)`,
       measuredUz: `${ceilingHeight.toFixed(2)} m`,
       measuredRu: `${ceilingHeight.toFixed(2)} м`,
       requiredUz: '≥ 2.70 m',
@@ -265,6 +269,8 @@ export function auditFloorplanShnq(params: {
       status: isCritical ? 'fail' : 'warning',
       titleUz: 'Xonalar shift balandligi me’yordan past',
       titleRu: 'Высота потолков ниже нормы',
+      homeownerMsgUz: `Shift biroz past (${ceilingHeight.toFixed(2)} m) — 2.80 m qilib ko‘tarish qulay`,
+      homeownerMsgRu: `Потолки низковаты (${ceilingHeight.toFixed(2)} м) — лучше поднять до 2.80 м`,
       measuredUz: `${ceilingHeight.toFixed(2)} m`,
       measuredRu: `${ceilingHeight.toFixed(2)} м`,
       requiredUz: '≥ 2.70 m (min 2.50 m)',
@@ -292,6 +298,12 @@ export function auditFloorplanShnq(params: {
         status: 'pass',
         titleUz: 'Tashqi yuk ko‘taruvchi devor qalinligi',
         titleRu: 'Толщина наружных несущих стен',
+        homeownerMsgUz: `Tashqi devorlar mustahkam va issiq saqlaydi (${Math.round(
+          minExtThickness * 1000
+        )} mm)`,
+        homeownerMsgRu: `Наружные стены прочные и тёплые (${Math.round(
+          minExtThickness * 1000
+        )} мм)`,
         measuredUz: `${Math.round(minExtThickness * 1000)} mm`,
         measuredRu: `${Math.round(minExtThickness * 1000)} мм`,
         requiredUz: `≥ ${Math.round(recommendedExtThick * 1000)} mm`,
@@ -305,6 +317,12 @@ export function auditFloorplanShnq(params: {
         status: 'warning',
         titleUz: 'Tashqi devor qalinligi seysmik tavsiyadan yupqa',
         titleRu: 'Толщина наружных стен меньше сейсмической рекомендации',
+        homeownerMsgUz: `Tashqi devorlar biroz yupqa (${Math.round(
+          minExtThickness * 1000
+        )} mm) — ${Math.round(recommendedExtThick * 1000)} mm qilish tavsiya etiladi`,
+        homeownerMsgRu: `Наружные стены тонковаты (${Math.round(
+          minExtThickness * 1000
+        )} мм) — лучше усилить до ${Math.round(recommendedExtThick * 1000)} мм`,
         measuredUz: `${Math.round(minExtThickness * 1000)} mm`,
         measuredRu: `${Math.round(minExtThickness * 1000)} мм`,
         requiredUz: `${Math.round(recommendedExtThick * 1000)} mm (${
@@ -329,6 +347,12 @@ export function auditFloorplanShnq(params: {
         status: 'fail',
         titleUz: 'Tashqi devor qalinligi minimal 250 mm dan kam',
         titleRu: 'Толщина наружных стен меньше минимума 250 мм',
+        homeownerMsgUz: `Tashqi devorlar juda yupqa (${Math.round(
+          minExtThickness * 1000
+        )} mm) — mustahkamlash kerak (${Math.round(recommendedExtThick * 1000)} mm)`,
+        homeownerMsgRu: `Наружные стены слишком тонкие (${Math.round(
+          minExtThickness * 1000
+        )} мм) — нужно усилить до ${Math.round(recommendedExtThick * 1000)} мм`,
         measuredUz: `${Math.round(minExtThickness * 1000)} mm`,
         measuredRu: `${Math.round(minExtThickness * 1000)} мм`,
         requiredUz: `≥ 250 mm (tavsiya: ${Math.round(recommendedExtThick * 1000)} mm)`,
@@ -363,6 +387,12 @@ export function auditFloorplanShnq(params: {
         status: passWidth ? 'pass' : metrics.minDimensionM >= 1.15 ? 'warning' : 'fail',
         titleUz: `${room.name} — yo‘lak eni`,
         titleRu: `${room.name} — ширина прохода`,
+        homeownerMsgUz: passWidth
+          ? `${room.name} kengligi qulay (${metrics.minDimensionM.toFixed(2)} m)`
+          : `${room.name} biroz tor (${metrics.minDimensionM.toFixed(2)} m) — kamida 1.40 m bo‘lishi qulay`,
+        homeownerMsgRu: passWidth
+          ? `${room.name}: удобная ширина прохода (${metrics.minDimensionM.toFixed(2)} м)`
+          : `${room.name}: проход узковат (${metrics.minDimensionM.toFixed(2)} м) — лучше от 1.40 м`,
         measuredUz: `${metrics.minDimensionM.toFixed(2)} m`,
         measuredRu: `${metrics.minDimensionM.toFixed(2)} м`,
         requiredUz: '≥ 1.40 m',
@@ -393,6 +423,16 @@ export function auditFloorplanShnq(params: {
         status: passArea ? 'pass' : nearPass ? 'warning' : 'fail',
         titleUz: `${room.name} — xona maydoni`,
         titleRu: `${room.name} — площадь комнаты`,
+        homeownerMsgUz: passArea
+          ? `${room.name} maydoni qulay (${metrics.areaSqm.toFixed(1)} m²)`
+          : `${room.name} biroz tor (${metrics.areaSqm.toFixed(1)} m²) — kamida ${reqArea.toFixed(
+              1
+            )} m² bo‘lishi qulay`,
+        homeownerMsgRu: passArea
+          ? `${room.name}: комфортная площадь (${metrics.areaSqm.toFixed(1)} м²)`
+          : `${room.name}: маловата площадь (${metrics.areaSqm.toFixed(1)} м²) — лучше от ${reqArea.toFixed(
+              1
+            )} м²`,
         measuredUz: `${metrics.areaSqm.toFixed(1)} m² (${metrics.widthM}×${metrics.depthM}m)`,
         measuredRu: `${metrics.areaSqm.toFixed(1)} м² (${metrics.widthM}×${metrics.depthM}м)`,
         requiredUz: `≥ ${reqArea.toFixed(1)} m²`,
@@ -427,6 +467,16 @@ export function auditFloorplanShnq(params: {
         status: passLight ? 'pass' : hasAnyWindow && ratioPct >= 9.0 ? 'warning' : 'fail',
         titleUz: `${room.name} — tabiiy yoritish (KEO ≥ 1:8)`,
         titleRu: `${room.name} — естественное освещение (≥ 1:8)`,
+        homeownerMsgUz: passLight
+          ? `${room.name}: quyosh nuri yetarli tushadi`
+          : hasAnyWindow
+          ? `${room.name}: deraza biroz kichik — yorug‘roq bo‘lishi uchun kengaytirish mumkin`
+          : `${room.name}: tabiiy yorug‘lik uchun tashqi devorga deraza qo‘shish kerak`,
+        homeownerMsgRu: passLight
+          ? `${room.name}: достаточно солнечного света`
+          : hasAnyWindow
+          ? `${room.name}: окно маловато — можно расширить для лучшего света`
+          : `${room.name}: добавьте окно на наружную стену для дневного света`,
         measuredUz: `${ratioPct.toFixed(1)}% (${metrics.windowAreaSqm.toFixed(2)} m² oyna)`,
         measuredRu: `${ratioPct.toFixed(1)}% (${metrics.windowAreaSqm.toFixed(2)} м² окон)`,
         requiredUz: '≥ 12.5% (1:8)',

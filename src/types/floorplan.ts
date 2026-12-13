@@ -39,11 +39,15 @@ export interface Room {
   x: number; // in meters (interior centroid X)
   y: number; // in meters (interior centroid Y)
   color?: string;
-  // Stage 16C: Live planar-graph topology metadata
+  // Stage 16C/17/20: Live planar-graph topology & independent per-room floor/ceiling finishes
   polygon?: Point2D[];
   areaSqm?: number;
   floorMaterialId?: string;
   ceilingMaterialId?: string;
+  ceilingModelId?: string;
+  ceilingLedColor?: 'warm' | 'neutral' | 'cool_blue' | 'ice_white' | 'off';
+  customCeilingTextureUrl?: string;
+  ceilingHeightOverride?: number;
 }
 
 export interface PlacedFurniture {

@@ -465,6 +465,21 @@ export const translations = {
     cabLedOn: 'Vitrin LED: Yoniq',
     cabLedOff: 'Vitrin LED: O‘chiq',
 
+    // Stage 20: Independent Per-Room Sculpted 3D Ceilings (36 Models & LED Coves)
+    ceilCatAll: 'Barchasi',
+    ceilCatGypsum3d: '3D Gipsokarton',
+    ceilCatFigureClassic: '3D Figura & Klassika',
+    ceilCatTrackLinear: 'Trek & LED Chiziq',
+    ceilCatStretchPvc: 'Natyajnoy Potolok',
+    ceilCatPhotoprintSky: 'Foto-Pechat & Osmon',
+    ceilCatSlatsWet: 'Reyka & Hammom',
+    ceilLedLabel: 'LED yoritish rangi:',
+    ceilUploadPhotoBtn: '+ O‘z foto-shift rasmingizni yuklang',
+    ceilClickHint: 'Ichkarida Sayr yoki pastki burchakda 3D shiftga bosing — xona shifti tanlanadi',
+    applyCeilingRoomOnly: 'Shift dizaynini faqat shu xonaga qo‘llash',
+    applyCeilingAllRooms: 'Shift dizaynini barcha xonalarga qo‘llash',
+    wetRoomCeilingTip: 'Hammom / Sanuzel uchun namlikka chidamli Natyajnoy PVX, GKLV yoki alyumin reyka tavsiya etiladi.',
+
     // 3D Design Sidebar
     tabMaterials: 'Materiallar',
     tabFurniture: 'Mebel & Jihoz',
@@ -1130,6 +1145,21 @@ export const translations = {
     cabDoorsClose: 'Закрыть дверцы',
     cabLedOn: 'LED витрины: Вкл',
     cabLedOff: 'LED витрины: Выкл',
+
+    // Stage 20: Independent Per-Room Sculpted 3D Ceilings (36 Models & LED Coves)
+    ceilCatAll: 'Все',
+    ceilCatGypsum3d: '3D Гипсокартон',
+    ceilCatFigureClassic: '3D Фигуры и Классика',
+    ceilCatTrackLinear: 'Трек и LED Линии',
+    ceilCatStretchPvc: 'Натяжной Потолок',
+    ceilCatPhotoprintSky: 'Фотопечать и Небо',
+    ceilCatSlatsWet: 'Рейки и Ванная',
+    ceilLedLabel: 'Цвет LED подсветки:',
+    ceilUploadPhotoBtn: '+ Загрузить своё фото для потолка',
+    ceilClickHint: 'Нажмите на потолок в режиме Прогулки или низком ракурсе, чтобы выбрать комнату',
+    applyCeilingRoomOnly: 'Применить потолок только к этой комнате',
+    applyCeilingAllRooms: 'Применить потолок ко всем комнатам',
+    wetRoomCeilingTip: 'Для ванной / санузла рекомендуется влагостойкий натяжной ПВХ, ГКЛВ или алюминиевая рейка.',
 
     // 3D Design Sidebar
     tabMaterials: 'Материалы',

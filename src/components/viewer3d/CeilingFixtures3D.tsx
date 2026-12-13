@@ -3,6 +3,7 @@
 import React from 'react';
 import * as THREE from 'three';
 import { Room, PlacedFurniture } from '@/types/floorplan';
+import { getCeilingModelById, getDefaultCeilingModelForRoom } from '@/data/ceilingsCatalog';
 
 interface CeilingFixtures3DProps {
   rooms: Room[];
@@ -29,8 +30,15 @@ export const CeilingFixtures3D: React.FC<CeilingFixtures3DProps> = ({
 
   return (
     <group>
-      {/* 1. Room Ceiling Chandeliers / Pendant Halos */}
-      {rooms.map((room) => (
+      {/* 1. Room Ceiling Chandeliers / Pendant Halos (Skipped automatically when sculpted ceiling has Track/Linear/Starry/IP65 lighting) */}
+      {rooms
+        .filter((room) => {
+          const cModel = getCeilingModelById(
+            room.ceilingModelId || getDefaultCeilingModelForRoom(room.name)
+          );
+          return !cModel.hideGenericChandelier;
+        })
+        .map((room) => (
         <group key={`ch_${room.id}`} position={[room.x, fixtureY, room.y]}>
           {/* Suspension wire / thin matte black-brass rod */}
           <mesh position={[0, 0.12, 0]}>

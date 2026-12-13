@@ -424,6 +424,7 @@ export const Scene3D: React.FC = () => {
           showCeiling={view3dSettings.showCeiling}
           showRoomLabels={view3dSettings.showRoomLabels && !isCapturingSnapshot}
           isNight={lighting.isNight}
+          interiorLightIntensity={effectiveInteriorLightIntensity}
           onFloorTeleport={handleMiniMapTeleport}
         />
 

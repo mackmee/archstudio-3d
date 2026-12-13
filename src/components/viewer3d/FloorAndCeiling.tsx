@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useMemo, useEffect, useRef } from 'react';
+import React, { useMemo, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { useThree } from '@react-three/fiber';
+import { useThree, useFrame } from '@react-three/fiber';
 import { Wall, Room, Opening, Point2D } from '@/types/floorplan';
 import { useFloorplanStore } from '@/store/useFloorplanStore';
 import { getMaterialById, MaterialItem } from '@/data/materials';
@@ -12,6 +12,7 @@ import {
   findDoorThresholdTransitions,
 } from '@/lib/roomTopology';
 import { RoomLabelSprite } from './RoomLabelSprite';
+import { CeilingMesh3D } from './CeilingMesh3D';
 
 interface FloorAndCeilingProps {
   walls: Wall[];
@@ -21,6 +22,7 @@ interface FloorAndCeilingProps {
   showCeiling: boolean;
   showRoomLabels: boolean;
   isNight?: boolean;
+  interiorLightIntensity?: number;
   onFloorTeleport?: (worldX: number, worldZ: number) => void;
 }
 
@@ -166,6 +168,7 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
   showCeiling,
   showRoomLabels,
   isNight = false,
+  interiorLightIntensity = 0.5,
   onFloorTeleport,
 }) => {
   const {
@@ -260,7 +263,31 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
   const fallbackFloorMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const ceilMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
 
+  // Stage 20: Smart Camera-Angle Auto-Hide for Sculpted 3D Ceilings!
+  // - In Walkthrough: 100% visible when !cutawayMode (so looking up always reveals sculpted ceilings!)
+  // - In Orbit: hidden when looking down from above (polarAngle < 62°) unless user toggled showCeiling ON,
+  //   and visible automatically at low interior camera angles (polarAngle >= 62°)!
+  const [orbitLowAngle, setOrbitLowAngle] = useState(false);
+  const orbitLowRef = useRef(false);
+
+  useFrame(({ camera }) => {
+    if (isWalkthrough) return;
+    const dx = camera.position.x - bounds.centerX;
+    const dy = camera.position.y - ceilingHeight * 0.5;
+    const dz = camera.position.z - bounds.centerZ;
+    const dist = Math.max(0.01, Math.hypot(dx, dy, dz));
+    const cosPolar = Math.max(-1, Math.min(1, dy / dist));
+    const polarDeg = (Math.acos(cosPolar) * 180) / Math.PI;
+    const shouldShowLow = polarDeg >= 62;
+    if (shouldShowLow !== orbitLowRef.current) {
+      orbitLowRef.current = shouldShowLow;
+      setOrbitLowAngle(shouldShowLow);
+    }
+  });
+
   const hasPerRoomFloors = renderableRoomFloors.length > 0;
+  const shouldRenderPerRoomCeilings =
+    !view3dSettings.cutawayMode && (isWalkthrough || showCeiling || orbitLowAngle);
 
   useEffect(() => {
     if (fallbackFloorMatRef.current) fallbackFloorMatRef.current.needsUpdate = true;
@@ -361,31 +388,51 @@ export const FloorAndCeiling: React.FC<FloorAndCeilingProps> = ({
         </mesh>
       ))}
 
-      {/* 2. Toggleable Ceiling Slab */}
-      {showCeiling && !view3dSettings.cutawayMode && (
-        <mesh
-          position={[bounds.centerX, ceilingHeight + 0.05, bounds.centerZ]}
-          castShadow
-          receiveShadow
-          onClick={(e) => {
-            e.stopPropagation();
-            setSelected3DTarget({ type: 'ceiling' });
-          }}
-        >
-          <boxGeometry args={[bounds.width, 0.1, bounds.depth]} />
-          <meshStandardMaterial
-            ref={ceilMatRef}
-            map={ceilPbr.map}
-            normalMap={ceilPbr.normalMap}
-            roughnessMap={ceilPbr.roughnessMap}
-            color={ceilPbr.isRealPbr && ceilPbr.map ? '#ffffff' : ceilMat.color}
-            roughness={ceilPbr.roughnessMap ? 1.0 : ceilMat.roughness}
-            metalness={ceilMat.metalness}
-            emissive={isCeilingSelected ? new THREE.Color('#0284c7') : new THREE.Color(0)}
-            emissiveIntensity={isCeilingSelected ? 0.3 : 0}
-          />
-        </mesh>
-      )}
+      {/* 2. Independent Per-Room Sculpted 3D Ceilings (or Fallback Global Slab when zero closed rooms) */}
+      {shouldRenderPerRoomCeilings &&
+        (hasPerRoomFloors ? (
+          renderableRoomFloors.map((room) => {
+            const isRoomCeilingSelected =
+              selected3DTarget?.type === 'ceiling' && selected3DTarget.roomId === room.id;
+            return (
+              <CeilingMesh3D
+                key={`ceil_${room.id}`}
+                room={room}
+                polygon={room.polygon!}
+                ceilingHeight={ceilingHeight}
+                isSelected={isRoomCeilingSelected}
+                isNight={isNight}
+                interiorLightIntensity={interiorLightIntensity}
+                onSelectRoomCeiling={(rid) =>
+                  setSelected3DTarget({ type: 'ceiling', roomId: rid })
+                }
+              />
+            );
+          })
+        ) : (
+          <mesh
+            position={[bounds.centerX, ceilingHeight + 0.05, bounds.centerZ]}
+            castShadow
+            receiveShadow
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelected3DTarget({ type: 'ceiling' });
+            }}
+          >
+            <boxGeometry args={[bounds.width, 0.1, bounds.depth]} />
+            <meshStandardMaterial
+              ref={ceilMatRef}
+              map={ceilPbr.map}
+              normalMap={ceilPbr.normalMap}
+              roughnessMap={ceilPbr.roughnessMap}
+              color={ceilPbr.isRealPbr && ceilPbr.map ? '#ffffff' : ceilMat.color}
+              roughness={ceilPbr.roughnessMap ? 1.0 : ceilMat.roughness}
+              metalness={ceilMat.metalness}
+              emissive={isCeilingSelected ? new THREE.Color('#0284c7') : new THREE.Color(0)}
+              emissiveIntensity={isCeilingSelected ? 0.3 : 0}
+            />
+          </mesh>
+        ))}
 
       {/* 2.5 Architectural Display Plinth (Dark Studio & Light Studio Modes) */}
       {(view3dSettings.backdropMode === 'dark_studio' ||

@@ -43,6 +43,7 @@ import {
 } from '@/data/materials';
 import { DoorHandleFinish } from '@/data/doorsCatalog';
 import { WindowFrameColor, getWindowById } from '@/data/windowsCatalog';
+import { CeilingLedColor, getCeilingModelById } from '@/data/ceilingsCatalog';
 import {
   COLOR_PALETTES,
   getDesignStyleById,
@@ -175,6 +176,12 @@ interface FloorplanStore extends ProjectState {
   setRoomFloorMaterial: (roomId: string, materialId: string) => void;
   applyFloorMaterialToAllRooms: (materialId: string) => void;
   setCeilingMaterial: (materialId: string) => void;
+  // Stage 20: Independent Per-Room Sculpted 3D Ceiling Actions
+  setRoomCeilingModel: (roomId: string, ceilingModelId: string) => void;
+  applyCeilingModelToAllRooms: (ceilingModelId: string) => void;
+  setRoomCeilingLedColor: (roomId: string, ledColor: CeilingLedColor) => void;
+  applyCeilingLedColorToAllRooms: (ledColor: CeilingLedColor) => void;
+  setRoomCustomCeilingTexture: (roomId: string, dataUrl: string | undefined) => void;
   // Stage 16: Custom Uploaded & Online CC0 PBR Materials
   customMaterials: MaterialItem[];
   addCustomMaterial: (mat: MaterialItem) => void;
@@ -1066,6 +1073,68 @@ export const useFloorplanStore = create<FloorplanStore>((set, get) => {
     setCeilingMaterial: (materialId) => {
       pushHistory();
       set({ ceilingMaterialId: materialId });
+    },
+
+    // Stage 20: Independent Per-Room Sculpted 3D Ceiling Actions
+    setRoomCeilingModel: (roomId, ceilingModelId) => {
+      pushHistory();
+      const model = getCeilingModelById(ceilingModelId);
+      set((state) => ({
+        rooms: state.rooms.map((r) =>
+          r.id === roomId
+            ? {
+                ...r,
+                ceilingModelId,
+                ceilingLedColor: model.defaultLedColor ?? r.ceilingLedColor ?? 'warm',
+                customCeilingTextureUrl: undefined,
+              }
+            : r
+        ),
+      }));
+    },
+
+    applyCeilingModelToAllRooms: (ceilingModelId) => {
+      pushHistory();
+      const model = getCeilingModelById(ceilingModelId);
+      set((state) => ({
+        rooms: state.rooms.map((r) => ({
+          ...r,
+          ceilingModelId,
+          ceilingLedColor: model.defaultLedColor ?? r.ceilingLedColor ?? 'warm',
+          customCeilingTextureUrl: undefined,
+        })),
+      }));
+    },
+
+    setRoomCeilingLedColor: (roomId, ledColor) => {
+      pushHistory();
+      set((state) => ({
+        rooms: state.rooms.map((r) =>
+          r.id === roomId ? { ...r, ceilingLedColor: ledColor } : r
+        ),
+      }));
+    },
+
+    applyCeilingLedColorToAllRooms: (ledColor) => {
+      pushHistory();
+      set((state) => ({
+        rooms: state.rooms.map((r) => ({ ...r, ceilingLedColor: ledColor })),
+      }));
+    },
+
+    setRoomCustomCeilingTexture: (roomId, dataUrl) => {
+      pushHistory();
+      set((state) => ({
+        rooms: state.rooms.map((r) =>
+          r.id === roomId
+            ? {
+                ...r,
+                ceilingModelId: 'ceil_photo_sky_palms',
+                customCeilingTextureUrl: dataUrl,
+              }
+            : r
+        ),
+      }));
     },
 
     activeTool: 'select',

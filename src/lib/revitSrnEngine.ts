@@ -10,6 +10,11 @@ import {
 import { getMaterialById, DEFAULT_WALL_MATERIAL_ID, FlooringCategory } from '@/data/materials';
 import { getDoorById, formatDoorSizeMm } from '@/data/doorsCatalog';
 import { getWindowById, WINDOW_FRAME_PALETTE } from '@/data/windowsCatalog';
+import {
+  getCeilingModelById,
+  getDefaultCeilingModelForRoom,
+  CeilingCatalogItem,
+} from '@/data/ceilingsCatalog';
 import { getFurnitureCatalogItem } from '@/data/furniture';
 import { distance } from '@/lib/geometry';
 import {
@@ -1228,30 +1233,564 @@ export function computeRevitSrnTakeoff(options: RevitSrnOptions): RevitSrnTakeof
       });
     }
 
-    const ceilMat = getMaterialById(ceilingMaterialId);
-    const ceilUnitPrice = resolvePrice(ceilingMaterialId, ceilMat.pricePerUnit);
-    const ceilGross = roundQty(netFloorAreaSqm * 1.08, 1);
-    finishesItems.push({
-      id: `srn_ceiling_${ceilingMaterialId}`,
-      priceKey: ceilingMaterialId,
-      srnCode: 'SRN 4.02.15-09',
-      assemblyGroup: 'finishes',
-      nameUz: `Shift pardozi: ${ceilMat.name}`,
-      nameRu: `Отделка потолка: ${ceilMat.name}`,
-      layerDetailUz: 'Gipsokarton karkas / pardoz qatlami',
-      layerDetailRu: 'ГКЛ каркас / финишное покрытие потолка',
-      homeownerNameUz: `Shift qoplamasi (${ceilMat.name})`,
-      homeownerNameRu: `Отделка потолка (${ceilMat.name})`,
-      homeownerNoteUz: 'Barcha xonalar shifti uchun, 8% zaxirasi bilan',
-      homeownerNoteRu: 'Для потолков всех комнат, с запасом 8%',
-      netQty: netFloorAreaSqm,
-      wastePct: 8,
-      grossQty: ceilGross,
-      unitUz: 'm²',
-      unitRu: 'м²',
-      unitPriceUsd: ceilUnitPrice,
-      totalCostUsd: roundQty(ceilGross * ceilUnitPrice, 2),
+    // =========================================================================
+    // STAGE 20: PER-ROOM UZBEKISTAN CEILING COMPONENT SMETA (SRN 4.02.15)
+    // =========================================================================
+    void ceilingMaterialId;
+    const USD_TO_UZS_CEIL = 12800;
+
+    const computePolyPerim = (pts?: { x: number; y: number }[], fallbackArea = 16): number => {
+      if (!pts || pts.length < 3) return 4 * Math.sqrt(Math.max(1, fallbackArea));
+      let perim = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % pts.length];
+        perim += Math.hypot(b.x - a.x, b.y - a.y);
+      }
+      return perim > 1 ? perim : 4 * Math.sqrt(Math.max(1, fallbackArea));
+    };
+
+    const hydratedCeilRooms = hydrateRoomsFloorTopology(walls, rooms, floorMaterialId);
+    const validCeilRooms = hydratedCeilRooms.filter((r) => (r.areaSqm || 0) > 0.2);
+    const rawCeilRoomsTotalSqm = validCeilRooms.reduce((s, r) => s + (r.areaSqm || 0), 0);
+
+    interface CeilingRoomEntry {
+      name: string;
+      areaSqm: number;
+      perimeterM: number;
+      model: CeilingCatalogItem;
+    }
+
+    const ceilEntries: CeilingRoomEntry[] = [];
+    if (validCeilRooms.length > 0 && rawCeilRoomsTotalSqm > 0.5) {
+      const areaScale = netFloorAreaSqm / rawCeilRoomsTotalSqm;
+      for (const r of validCeilRooms) {
+        const scaledArea = (r.areaSqm || 0) * areaScale;
+        const perimM = computePolyPerim(r.polygon, scaledArea) * Math.sqrt(areaScale);
+        const modelId = r.ceilingModelId || getDefaultCeilingModelForRoom(r.name);
+        ceilEntries.push({
+          name: r.name,
+          areaSqm: scaledArea,
+          perimeterM: perimM,
+          model: getCeilingModelById(modelId),
+        });
+      }
+    } else if (netFloorAreaSqm > 0) {
+      ceilEntries.push({
+        name: 'Umumiy shift',
+        areaSqm: netFloorAreaSqm,
+        perimeterM: 4 * Math.sqrt(netFloorAreaSqm),
+        model: getCeilingModelById(getDefaultCeilingModelForRoom('Mehmonxona')),
+      });
+    }
+
+    // Aggregators across all rooms
+    let gklStdNetArea = 0;
+    let gklStdGrossArea = 0;
+    let gklvWetNetArea = 0;
+    let gklvWetGrossArea = 0;
+    let gklFrameProfileM = 0;
+    let gklTotalArea = 0;
+    let bagetPerimeterM = 0;
+    let rosetteCount = 0;
+    let ledCoveMeters = 0;
+    let ledRoomCount = 0;
+    let totalSpotCount = 0;
+    let totalTrackMeters = 0;
+    let harpoonPerimM = 0;
+    let eurokraabPerimM = 0;
+
+    const stretchGroups = new Map<
+      string,
+      { model: CeilingCatalogItem; areaSqm: number; roomNames: string[] }
+    >();
+    const slatGroups = new Map<
+      string,
+      { model: CeilingCatalogItem; areaSqm: number; roomNames: string[] }
+    >();
+
+    for (const entry of ceilEntries) {
+      const { model, areaSqm, perimeterM, name } = entry;
+      const sys = model.smetaSystem;
+
+      if (sys === 'gkl_flat' || sys === 'gkl_multilevel' || sys === 'gkl_figure') {
+        const wf = model.gklWasteFactor || (sys === 'gkl_flat' ? 1.12 : 1.3);
+        gklStdNetArea += areaSqm;
+        gklStdGrossArea += areaSqm * wf;
+        const multiFactor = sys === 'gkl_flat' ? 1.0 : 1.35;
+        gklFrameProfileM += (areaSqm * 2.9 + perimeterM * 1.15) * multiFactor;
+        gklTotalArea += areaSqm;
+      } else if (sys === 'gklv_wet') {
+        const wf = model.gklWasteFactor || 1.15;
+        gklvWetNetArea += areaSqm;
+        gklvWetGrossArea += areaSqm * wf;
+        gklFrameProfileM += areaSqm * 2.9 + perimeterM * 1.15;
+        gklTotalArea += areaSqm;
+      } else if (
+        sys === 'stretch_pvc' ||
+        sys === 'stretch_eurokraab' ||
+        sys === 'stretch_photoprint' ||
+        sys === 'stretch_starry'
+      ) {
+        const existing = stretchGroups.get(model.id) || { model, areaSqm: 0, roomNames: [] };
+        existing.areaSqm += areaSqm;
+        if (!existing.roomNames.includes(name)) existing.roomNames.push(name);
+        stretchGroups.set(model.id, existing);
+
+        if (sys === 'stretch_eurokraab') {
+          eurokraabPerimM += perimeterM;
+        } else {
+          harpoonPerimM += perimeterM;
+        }
+      } else if (sys === 'wood_slats' || sys === 'aluminum_slats') {
+        const existing = slatGroups.get(model.id) || { model, areaSqm: 0, roomNames: [] };
+        existing.areaSqm += areaSqm;
+        if (!existing.roomNames.includes(name)) existing.roomNames.push(name);
+        slatGroups.set(model.id, existing);
+      }
+
+      if (model.hasBaget) bagetPerimeterM += perimeterM;
+      if (model.hasRosette) rosetteCount += 1;
+      if (model.hasLedCove) {
+        ledCoveMeters += perimeterM * 0.95;
+        ledRoomCount += 1;
+      }
+      if (model.hasSpots) {
+        totalSpotCount += Math.max(4, Math.ceil(areaSqm / 3.2));
+      }
+      if (model.hasTrack) {
+        totalTrackMeters += Math.max(2.4, perimeterM * 0.45);
+      }
+    }
+
+    // 1. Oddiy GKL Sheets (1200×2500mm = 3.0 m²/list)
+    if (gklStdNetArea > 0.1) {
+      const sheetsNet = gklStdNetArea / 3.0;
+      const sheetsGross = Math.max(1, Math.ceil(gklStdGrossArea / 3.0));
+      const wastePct = Math.round(((gklStdGrossArea / gklStdNetArea) - 1) * 100);
+      const pGkl = resolvePrice('srn_ceil_gkl_sheet', 5.8);
+      finishesItems.push({
+        id: 'srn_ceil_gkl_sheet',
+        priceKey: 'srn_ceil_gkl_sheet',
+        srnCode: 'SRN 4.02.15-50',
+        assemblyGroup: 'finishes',
+        nameUz: 'Gipsokarton listi (Knauf GKL 9.5 mm, 1.2×2.5 m)',
+        nameRu: 'Гипсокартон потолочный (Knauf ГКЛ 9.5 мм, 3.0 м²)',
+        layerDetailUz: `${roundQty(gklStdNetArea, 1)} m² · ko‘p darajali / 3D figura zaxirasi (+${wastePct}%)`,
+        layerDetailRu: `${roundQty(gklStdNetArea, 1)} м² · с запасом на уровни и 3D фигуры (+${wastePct}%)`,
+        homeownerNameUz: 'Shift gipsokartoni (GKL list)',
+        homeownerNameRu: 'Гипсокартон для потолка (ГКЛ)',
+        homeownerNoteUz: `1 list = 3 m², korob va 3D shakllar qirqimi (+${wastePct}%) bilan`,
+        homeownerNoteRu: `1 лист = 3 м², с учётом раскроя коробов и фигур (+${wastePct}%)`,
+        netQty: roundQty(sheetsNet, 1),
+        wastePct,
+        grossQty: sheetsGross,
+        unitUz: 'list',
+        unitRu: 'лист',
+        unitPriceUsd: pGkl,
+        totalCostUsd: roundQty(sheetsGross * pGkl, 2),
+      });
+    }
+
+    // 2. Namlikka chidamli GKLV Sheets (Bathroom / Wet Zones)
+    if (gklvWetNetArea > 0.1) {
+      const sheetsNet = gklvWetNetArea / 3.0;
+      const sheetsGross = Math.max(1, Math.ceil(gklvWetGrossArea / 3.0));
+      const pGklv = resolvePrice('srn_ceil_gklv_sheet', 7.4);
+      finishesItems.push({
+        id: 'srn_ceil_gklv_sheet',
+        priceKey: 'srn_ceil_gklv_sheet',
+        srnCode: 'SRN 4.02.15-51',
+        assemblyGroup: 'finishes',
+        nameUz: 'Namlikka chidamli Gipsokarton (Knauf GKLV 12.5 mm, yashil)',
+        nameRu: 'Влагостойкий гипсокартон (Knauf ГКЛВ 12.5 мм, зелёный)',
+        layerDetailUz: `${roundQty(gklvWetNetArea, 1)} m² nam xona shifti (Hammom / Sanuzel)`,
+        layerDetailRu: `${roundQty(gklvWetNetArea, 1)} м² потолки влажных зон (Ванная / Санузел)`,
+        homeownerNameUz: 'Namga chidamli yashil gipsokarton (GKLV)',
+        homeownerNameRu: 'Влагостойкий гипсокартон (ГКЛВ)',
+        homeownerNoteUz: 'Hammom va nam xonalar shifti uchun maxsus yashil list',
+        homeownerNoteRu: 'Специальный влагостойкий лист для ванной и санузла',
+        netQty: roundQty(sheetsNet, 1),
+        wastePct: 15,
+        grossQty: sheetsGross,
+        unitUz: 'list',
+        unitRu: 'лист',
+        unitPriceUsd: pGklv,
+        totalCostUsd: roundQty(sheetsGross * pGklv, 2),
+      });
+    }
+
+    // 3. CD/PP & UD/PN Metal Frame Profiles + Hangers/Connectors/Screws
+    if (gklFrameProfileM > 0.5) {
+      const profGrossM = Math.ceil(gklFrameProfileM * 1.08);
+      const pProf = resolvePrice('srn_ceil_metal_profile', 1.35);
+      finishesItems.push({
+        id: 'srn_ceil_metal_profile',
+        priceKey: 'srn_ceil_metal_profile',
+        srnCode: 'SRN 4.02.15-52',
+        assemblyGroup: 'finishes',
+        nameUz: 'Shift metall karkas profillari (CD 60/27 & UD 28/27)',
+        nameRu: 'Металлический каркас потолка (Профиль CD/PP и UD/PN)',
+        layerDetailUz: 'Asosiy karkas + ko‘p darajali korob profillari (0.55 mm)',
+        layerDetailRu: 'Основной каркас и профили многоуровневых коробов (0.55 мм)',
+        homeownerNameUz: 'Shift temir profillari (CD va UD)',
+        homeownerNameRu: 'Металлические профили для потолка (CD и UD)',
+        homeownerNoteUz: 'Gipsokartonni ushlab turuvchi asosiy metall karkas',
+        homeownerNoteRu: 'Металлический каркас для крепления гипсокартона',
+        netQty: roundQty(gklFrameProfileM, 1),
+        wastePct: 8,
+        grossQty: profGrossM,
+        unitUz: 'metr',
+        unitRu: 'м',
+        unitPriceUsd: pProf,
+        totalCostUsd: roundQty(profGrossM * pProf, 2),
+      });
+
+      const kitsGross = Math.max(1, Math.ceil(gklTotalArea / 8));
+      const pFastener = resolvePrice('srn_ceil_fasteners_kit', 9.5);
+      finishesItems.push({
+        id: 'srn_ceil_fasteners_kit',
+        priceKey: 'srn_ceil_fasteners_kit',
+        srnCode: 'SRN 4.02.15-53',
+        assemblyGroup: 'finishes',
+        nameUz: 'Osma, krab-konnektor, samorez va dyubel to‘plami',
+        nameRu: 'Комплект крепежа (Подвесы, крабы, саморезы, дюбели)',
+        layerDetailUz: `${roundQty(gklTotalArea, 1)} m² GKL karkas mahkamlash materiallari`,
+        layerDetailRu: `${roundQty(gklTotalArea, 1)} м² крепёжные элементы каркаса ГКЛ`,
+        homeownerNameUz: 'Osma, krab va samorezlar to‘plami',
+        homeownerNameRu: 'Подвесы, крабы и саморезы (комплект)',
+        homeownerNoteUz: 'Profillarni shiftga va gipsokartonga mahkamlash uchun',
+        homeownerNoteRu: 'Для надёжной сборки потолочного каркаса',
+        netQty: roundQty(gklTotalArea / 8, 1),
+        wastePct: 5,
+        grossQty: kitsGross,
+        unitUz: 'to‘plam',
+        unitRu: 'компл.',
+        unitPriceUsd: pFastener,
+        totalCostUsd: roundQty(kitsGross * pFastener, 2),
+      });
+    }
+
+    // 4. Joints, Corner Beads, Knauf Fugen Putty & Tiefgrund Primer (GKL rooms)
+    if (gklTotalArea > 0.1) {
+      const fugenBags = Math.max(1, Math.ceil((gklTotalArea * 1.45) / 25));
+      const pFugen = resolvePrice('srn_ceil_fugen_putty', 8.2);
+      finishesItems.push({
+        id: 'srn_ceil_fugen_putty',
+        priceKey: 'srn_ceil_fugen_putty',
+        srnCode: 'SRN 4.02.15-54',
+        assemblyGroup: 'finishes',
+        nameUz: 'Chok shpaklyovkasi (Knauf Fugen 25 kg) + Armatura setkali lenta',
+        nameRu: 'Шпаклёвка швов (Knauf Fugen 25 кг) + Серпянка и уголки',
+        layerDetailUz: 'GKL choklari, perforatsiyali burchak profili va sirt tekislash',
+        layerDetailRu: 'Заделка швов ГКЛ, перфоуголки и финишное выравнивание',
+        homeownerNameUz: 'Shift shpaklyovkasi (Knauf Fugen) + lenta',
+        homeownerNameRu: 'Шпаклёвка для потолка (Fugen) + лента',
+        homeownerNoteUz: 'Gipsokarton choklari yorilmasligi va silliq chiqishi uchun',
+        homeownerNoteRu: 'Чтобы стыки потолка были идеально ровными без трещин',
+        netQty: roundQty((gklTotalArea * 1.45) / 25, 1),
+        wastePct: 6,
+        grossQty: fugenBags,
+        unitUz: 'qop',
+        unitRu: 'меш',
+        unitPriceUsd: pFugen,
+        totalCostUsd: roundQty(fugenBags * pFugen, 2),
+      });
+
+      const tiefCans = Math.max(1, Math.ceil((gklTotalArea * 0.25) / 10));
+      const pTief = resolvePrice('srn_ceil_tiefgrund', 11.5);
+      finishesItems.push({
+        id: 'srn_ceil_tiefgrund',
+        priceKey: 'srn_ceil_tiefgrund',
+        srnCode: 'SRN 4.02.15-55',
+        assemblyGroup: 'finishes',
+        nameUz: 'Chuqur singuvchi shift gruntovkasi (Knauf Tiefgrund 10 L)',
+        nameRu: 'Грунтовка глубокого проникновения (Knauf Tiefgrund 10 л)',
+        layerDetailUz: `${roundQty(gklTotalArea, 1)} m² × 0.25 L/m² (bo‘yoqdan oldin)`,
+        layerDetailRu: `${roundQty(gklTotalArea, 1)} м² × 0.25 л/м² (перед окраской)`,
+        homeownerNameUz: 'Shift gruntovkasi (Tiefgrund 10 L)',
+        homeownerNameRu: 'Грунтовка для потолка (10 л)',
+        homeownerNoteUz: 'Shift bo‘yog‘i mustahkam yopishishi uchun asos qatlam',
+        homeownerNoteRu: 'Для прочного сцепления потолочной краски',
+        netQty: roundQty((gklTotalArea * 0.25) / 10, 1),
+        wastePct: 5,
+        grossQty: tiefCans,
+        unitUz: 'kanistra',
+        unitRu: 'кан.',
+        unitPriceUsd: pTief,
+        totalCostUsd: roundQty(tiefCans * pTief, 2),
+      });
+    }
+
+    // 5. Gypsum Stucco Decor: Baget/Karniz & Ceiling Rosette
+    if (bagetPerimeterM > 0.5) {
+      const bagetGross = Math.ceil(bagetPerimeterM * 1.1);
+      const pBaget = resolvePrice('srn_ceil_baget', 4.5);
+      finishesItems.push({
+        id: 'srn_ceil_baget',
+        priceKey: 'srn_ceil_baget',
+        srnCode: 'SRN 4.02.15-56',
+        assemblyGroup: 'finishes',
+        nameUz: 'Shift bageti / Karniz / Molding (Gips / Poliuretan)',
+        nameRu: 'Потолочный багет / Карниз / Молдинг (Гипс / Полиуретан)',
+        layerDetailUz: `${roundQty(bagetPerimeterM, 1)} m perimetr + 10% burchak qirqimi`,
+        layerDetailRu: `${roundQty(bagetPerimeterM, 1)} м периметр + 10% подрезка углов`,
+        homeownerNameUz: 'Shift bageti va karnizi (Lepka)',
+        homeownerNameRu: 'Потолочный багет и карниз',
+        homeownerNoteUz: 'Klassik va neoklassik xonalar chetini bezash uchun',
+        homeownerNoteRu: 'Декоративный плинтус по периметру классических комнат',
+        netQty: roundQty(bagetPerimeterM, 1),
+        wastePct: 10,
+        grossQty: bagetGross,
+        unitUz: 'metr',
+        unitRu: 'м',
+        unitPriceUsd: pBaget,
+        totalCostUsd: roundQty(bagetGross * pBaget, 2),
+      });
+    }
+
+    if (rosetteCount > 0) {
+      const pRos = resolvePrice('srn_ceil_rosette', 28);
+      finishesItems.push({
+        id: 'srn_ceil_rosette',
+        priceKey: 'srn_ceil_rosette',
+        srnCode: 'SRN 4.02.15-57',
+        assemblyGroup: 'finishes',
+        nameUz: 'Markaziy gips rozetka (Lyustra tagi lepka medalyoni)',
+        nameRu: 'Потолочная гипсовая розетка (Под люстру)',
+        layerDetailUz: `${rosetteCount} ta klassik / barokko xona markazi`,
+        layerDetailRu: `${rosetteCount} шт для центра люстры классических комнат`,
+        homeownerNameUz: 'Lyustra tagi gips rozetkasi',
+        homeownerNameRu: 'Гипсовая розетка под люстру',
+        homeownerNoteUz: 'Markaziy lyustra atrofini bezaydigan 3D lepka',
+        homeownerNoteRu: 'Объёмный медальон в центре потолка под люстру',
+        netQty: rosetteCount,
+        wastePct: 0,
+        grossQty: rosetteCount,
+        unitUz: 'dona',
+        unitRu: 'шт',
+        unitPriceUsd: pRos,
+        totalCostUsd: roundQty(rosetteCount * pRos, 2),
+      });
+    }
+
+    // 6. Stretch PVC / EuroKraab / Photo-Print / Starry Sky Membranes (Real Tashkent UZS/m²)
+    let stretchIdx = 60;
+    stretchGroups.forEach(({ model, areaSqm, roomNames }) => {
+      const grossArea = roundQty(areaSqm * 1.05, 1);
+      const priceKey = `srn_ceil_model_${model.id}`;
+      const catalogUsd = roundQty(model.priceUzsPerSqm / USD_TO_UZS_CEIL, 2);
+      const unitUsd = resolvePrice(priceKey, catalogUsd);
+      const roomHint = roomNames.length > 0 ? ` (${roomNames.join(', ')})` : '';
+      finishesItems.push({
+        id: priceKey,
+        priceKey,
+        srnCode: `SRN 4.02.15-${String(stretchIdx++).padStart(2, '0')}`,
+        assemblyGroup: 'finishes',
+        nameUz: `Natyajnoy shift: ${model.nameUz}`,
+        nameRu: `Натяжной потолок: ${model.nameRu}`,
+        layerDetailUz: `${roundQty(areaSqm, 1)} m² · ${model.subtitleUz}${roomHint}`,
+        layerDetailRu: `${roundQty(areaSqm, 1)} м² · ${model.subtitleRu}${roomHint}`,
+        homeownerNameUz: `${model.nameUz}`,
+        homeownerNameRu: `${model.nameRu}`,
+        homeownerNoteUz: `Tanlangan xonalar${roomHint} uchun tayyor PVX / fotopechat polotno`,
+        homeownerNoteRu: `Готовое полотно для комнат${roomHint} с запасом 5%`,
+        netQty: roundQty(areaSqm, 1),
+        wastePct: 5,
+        grossQty: grossArea,
+        unitUz: 'm²',
+        unitRu: 'м²',
+        unitPriceUsd: unitUsd,
+        totalCostUsd: roundQty(grossArea * unitUsd, 2),
+      });
     });
+
+    if (eurokraabPerimM > 0.5) {
+      const ekGross = Math.ceil(eurokraabPerimM * 1.06);
+      const pEk = resolvePrice('srn_ceil_eurokraab_profile', 7.2);
+      finishesItems.push({
+        id: 'srn_ceil_eurokraab_profile',
+        priceKey: 'srn_ceil_eurokraab_profile',
+        srnCode: 'SRN 4.02.15-68',
+        assemblyGroup: 'finishes',
+        nameUz: 'EuroKraab qora soyali alyumin profili (2.5 sm tirqish)',
+        nameRu: 'Теневой алюминиевый профиль EuroKraab (зазор 2.5 см)',
+        layerDetailUz: `${roundQty(eurokraabPerimM, 1)} m perimetr bo‘ylab soyali montaj`,
+        layerDetailRu: `${roundQty(eurokraabPerimM, 1)} м теневое примыкание по периметру`,
+        homeownerNameUz: 'EuroKraab soyali shift profili',
+        homeownerNameRu: 'Теневой профиль EuroKraab',
+        homeownerNoteUz: 'Devor chetida chiroyli qora soyali chiziq hosil qiladi (bagetsiz)',
+        homeownerNoteRu: 'Создаёт идеальный теневой зазор вдоль стен без плинтуса',
+        netQty: roundQty(eurokraabPerimM, 1),
+        wastePct: 6,
+        grossQty: ekGross,
+        unitUz: 'metr',
+        unitRu: 'м',
+        unitPriceUsd: pEk,
+        totalCostUsd: roundQty(ekGross * pEk, 2),
+      });
+    }
+
+    if (harpoonPerimM > 0.5) {
+      const hpGross = Math.ceil(harpoonPerimM * 1.06);
+      const pHp = resolvePrice('srn_ceil_harpoon_profile', 2.4);
+      finishesItems.push({
+        id: 'srn_ceil_harpoon_profile',
+        priceKey: 'srn_ceil_harpoon_profile',
+        srnCode: 'SRN 4.02.15-69',
+        assemblyGroup: 'finishes',
+        nameUz: 'Natyajnoy shift alyumin garpun profili (Harpoon)',
+        nameRu: 'Алюминиевый гарпунный багет для натяжного потолка',
+        layerDetailUz: `${roundQty(harpoonPerimM, 1)} m devor perimetri bo‘ylab mahkamlash`,
+        layerDetailRu: `${roundQty(harpoonPerimM, 1)} м крепёжный профиль по периметру`,
+        homeownerNameUz: 'Natyajnoy shift chetki profili',
+        homeownerNameRu: 'Крепёжный профиль натяжного потолка',
+        homeownerNoteUz: 'PVX polotnoni tarang tortib turish uchun devor profili',
+        homeownerNoteRu: 'Профиль по стенам для натяжения полотна',
+        netQty: roundQty(harpoonPerimM, 1),
+        wastePct: 6,
+        grossQty: hpGross,
+        unitUz: 'metr',
+        unitRu: 'м',
+        unitPriceUsd: pHp,
+        totalCostUsd: roundQty(hpGross * pHp, 2),
+      });
+    }
+
+    // 7. Wood & Aluminum Slats / Grilyato Modular Ceilings
+    let slatIdx = 70;
+    slatGroups.forEach(({ model, areaSqm, roomNames }) => {
+      const grossArea = roundQty(areaSqm * 1.08, 1);
+      const priceKey = `srn_ceil_model_${model.id}`;
+      const catalogUsd = roundQty(model.priceUzsPerSqm / USD_TO_UZS_CEIL, 2);
+      const unitUsd = resolvePrice(priceKey, catalogUsd);
+      const roomHint = roomNames.length > 0 ? ` (${roomNames.join(', ')})` : '';
+      finishesItems.push({
+        id: priceKey,
+        priceKey,
+        srnCode: `SRN 4.02.15-${String(slatIdx++).padStart(2, '0')}`,
+        assemblyGroup: 'finishes',
+        nameUz: `Modulli reyka shift: ${model.nameUz}`,
+        nameRu: `Реечный / модульный потолок: ${model.nameRu}`,
+        layerDetailUz: `${roundQty(areaSqm, 1)} m² · ${model.subtitleUz}${roomHint}`,
+        layerDetailRu: `${roundQty(areaSqm, 1)} м² · ${model.subtitleRu}${roomHint}`,
+        homeownerNameUz: `${model.nameUz}`,
+        homeownerNameRu: `${model.nameRu}`,
+        homeownerNoteUz: `Tanlangan xonalar${roomHint} uchun reyka / panelli shift (+8%)`,
+        homeownerNoteRu: `Реечный потолок для комнат${roomHint} с запасом 8%`,
+        netQty: roundQty(areaSqm, 1),
+        wastePct: 8,
+        grossQty: grossArea,
+        unitUz: 'm²',
+        unitRu: 'м²',
+        unitPriceUsd: unitUsd,
+        totalCostUsd: roundQty(grossArea * unitUsd, 2),
+      });
+    });
+
+    // 8. Integrated Ceiling Lighting (LED Tape + PSU, Spots, Magnetic Track Kits)
+    if (ledCoveMeters > 1) {
+      const ledGrossM = Math.ceil(ledCoveMeters * 1.05);
+      const pLed = resolvePrice('srn_ceil_led_tape', 3.4);
+      finishesItems.push({
+        id: 'srn_ceil_led_tape',
+        priceKey: 'srn_ceil_led_tape',
+        srnCode: 'SRN 4.02.15-75',
+        assemblyGroup: 'finishes',
+        nameUz: 'Yashirin shift LED lentasi (24V SMD) + Blok pitaniya',
+        nameRu: 'Скрытая LED лента потолка (24V) + Блоки питания',
+        layerDetailUz: `${ledRoomCount} ta xona nishasi uchun (${roundQty(ledCoveMeters, 1)} m)`,
+        layerDetailRu: `Для ${ledRoomCount} комнат со скрытой подсветкой (${roundQty(ledCoveMeters, 1)} м)`,
+        homeownerNameUz: 'Shift yashirin LED chirog‘i (Lenta + blok)',
+        homeownerNameRu: 'Скрытая LED подсветка потолка (Лента + блоки)',
+        homeownerNoteUz: 'Korob va yorug‘lik chiziqlari ichidagi chiroyli LED yoritish',
+        homeownerNoteRu: 'Для мягкого свечения по контуру и внутри ниш потолка',
+        netQty: roundQty(ledCoveMeters, 1),
+        wastePct: 5,
+        grossQty: ledGrossM,
+        unitUz: 'metr',
+        unitRu: 'м',
+        unitPriceUsd: pLed,
+        totalCostUsd: roundQty(ledGrossM * pLed, 2),
+      });
+    }
+
+    if (totalSpotCount > 0) {
+      const pSpot = resolvePrice('srn_ceil_spots', 6.5);
+      finishesItems.push({
+        id: 'srn_ceil_spots',
+        priceKey: 'srn_ceil_spots',
+        srnCode: 'SRN 4.02.15-76',
+        assemblyGroup: 'finishes',
+        nameUz: 'Shift ichki LED spot svetilniklari (9W–12W)',
+        nameRu: 'Встраиваемые LED споты потолочные (9–12 Вт)',
+        layerDetailUz: 'Xona maydoniga mos (har 3.2 m² ga 1 ta spot)',
+        layerDetailRu: 'Расчёт по площади комнат (1 спот на 3.2 м²)',
+        homeownerNameUz: 'Shift LED spot chiroqlari',
+        homeownerNameRu: 'Точечные LED светильники (споты)',
+        homeownerNoteUz: 'Xonalarni bir tekis yorituvchi ichki spot chiroqlar',
+        homeownerNoteRu: 'Встраиваемые точечные светильники для равномерного света',
+        netQty: totalSpotCount,
+        wastePct: 0,
+        grossQty: totalSpotCount,
+        unitUz: 'dona',
+        unitRu: 'шт',
+        unitPriceUsd: pSpot,
+        totalCostUsd: roundQty(totalSpotCount * pSpot, 2),
+      });
+    }
+
+    if (totalTrackMeters > 0.5) {
+      const trackGrossM = Math.ceil(totalTrackMeters);
+      const pTrack = resolvePrice('srn_ceil_magnetic_track', 34);
+      finishesItems.push({
+        id: 'srn_ceil_magnetic_track',
+        priceKey: 'srn_ceil_magnetic_track',
+        srnCode: 'SRN 4.02.15-77',
+        assemblyGroup: 'finishes',
+        nameUz: 'Magnit trek tizimi (O‘rnatilgan rels + 48V trek chiroqlari)',
+        nameRu: 'Магнитная трековая система (Шинопровод + светильники 48V)',
+        layerDetailUz: `${trackGrossM} m o‘rnatilgan qora trek + chiziqli va spot modullar`,
+        layerDetailRu: `${trackGrossM} м встроенного шинопровода со спотами`,
+        homeownerNameUz: 'Magnit trek relsi va chiroqlari',
+        homeownerNameRu: 'Магнитный трек и светильники',
+        homeownerNoteUz: 'Zamonaviy magnit rels va harakatlanuvchi trek chiroqlari to‘plami',
+        homeownerNoteRu: 'Современная магнитная рельса со сменными светильниками',
+        netQty: roundQty(totalTrackMeters, 1),
+        wastePct: 5,
+        grossQty: trackGrossM,
+        unitUz: 'metr',
+        unitRu: 'м',
+        unitPriceUsd: pTrack,
+        totalCostUsd: roundQty(trackGrossM * pTrack, 2),
+      });
+    }
+
+    // 9. Ceiling Installation & Finishing Labor (SRN 4.02.15-79)
+    if (netFloorAreaSqm > 0) {
+      const pCeilLabor = resolvePrice('srn_ceil_install_labor', 7.8);
+      finishesItems.push({
+        id: 'srn_ceil_install_labor',
+        priceKey: 'srn_ceil_install_labor',
+        srnCode: 'SRN 4.02.15-79',
+        assemblyGroup: 'finishes',
+        nameUz: 'Shift montaj va pardozlash usta xizmati (GKL / Natyajnoy / LED)',
+        nameRu: 'Монтаж и отделка потолков (Работа мастеров)',
+        layerDetailUz: `${netFloorAreaSqm} m² karkas yig‘ish, tortish, LED va spot ulash`,
+        layerDetailRu: `${netFloorAreaSqm} м² сборка каркаса, натяжка, монтаж LED и спотов`,
+        homeownerNameUz: 'Shift o‘rnatish usta haqi',
+        homeownerNameRu: 'Работа мастеров по потолку',
+        homeownerNoteUz: 'Barcha xonalar shiftini yig‘ish, chiroq va LED ulash xizmati',
+        homeownerNoteRu: 'Монтаж потолков, подсветки и светильников под ключ',
+        netQty: netFloorAreaSqm,
+        wastePct: 0,
+        grossQty: netFloorAreaSqm,
+        unitUz: 'm²',
+        unitRu: 'м²',
+        unitPriceUsd: pCeilLabor,
+        totalCostUsd: roundQty(netFloorAreaSqm * pCeilLabor, 2),
+      });
+    }
   }
 
   // =========================================================================

@@ -1,5 +1,6 @@
 import { Opening, Point2D, Room, Wall } from '@/types/floorplan';
 import { distance, projectPointOntoSegment } from '@/lib/geometry';
+import { getDefaultCeilingModelForRoom } from '@/data/ceilingsCatalog';
 
 export interface DetectedRoomPolygon {
   polygon: Point2D[];
@@ -573,6 +574,8 @@ export function recomputeRoomsFromWalls(
       polygon: det.polygon,
       areaSqm: det.areaSqm,
       floorMaterialId: getDefaultFloorMaterialForRoom(autoName),
+      ceilingModelId: getDefaultCeilingModelForRoom(autoName),
+      ceilingLedColor: 'warm',
     };
   });
 
@@ -694,6 +697,8 @@ export function hydrateRoomsFloorTopology(
       polygon: poly,
       areaSqm: areaSqm ?? (poly ? Number(Math.abs(polygonSignedArea(poly)).toFixed(2)) : r.areaSqm),
       floorMaterialId: r.floorMaterialId || getDefaultFloorMaterialForRoom(r.name, dryFallbackId),
+      ceilingModelId: r.ceilingModelId || getDefaultCeilingModelForRoom(r.name),
+      ceilingLedColor: r.ceilingLedColor || 'warm',
     };
   });
 }
